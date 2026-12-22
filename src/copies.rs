@@ -185,16 +185,20 @@ fn parse_pairs(report: &str, root: &Path) -> Result<Vec<Pair>, String> {
             .unwrap_or(text.len())]
     }
     let function = |text: &str| -> Option<Function> {
-        let quoted = after(text, ":file")?.strip_prefix('"')?;
-        let mut end = 0;
-        let bytes = quoted.as_bytes();
-        while *bytes.get(end)? != b'"' {
-            end += if bytes[end] == b'\\' { 2 } else { 1 };
+        let mut quoted = after(text, ":file")?.strip_prefix('"')?.chars();
+        let mut file = String::new();
+        loop {
+            file.push(match quoted.next()? {
+                '"' => break,
+                '\\' => match quoted.next()? {
+                    'n' => '\n',
+                    'r' => '\r',
+                    't' => '\t',
+                    other => other,
+                },
+                other => other,
+            });
         }
-        let file = quoted
-            .get(..end)?
-            .replace("\\\"", "\"")
-            .replace("\\\\", "\\");
         Some(Function {
             file: Path::new(&file)
                 .strip_prefix(root)

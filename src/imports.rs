@@ -24,6 +24,10 @@ const PYTHON: &str = "abc antigravity argparse array ast asyncio atexit base64 b
     tty turtle turtledemo types typing unicodedata unittest urllib uuid venv warnings wave weakref webbrowser winreg \
     winsound wsgiref xml xmlrpc zipapp zipfile zipimport zlib zoneinfo";
 
+/// The ones 3.12 and 3.13 dropped. Code that still imports them means Python's, unless a file of that name is beside it.
+const DROPPED: &str = "aifc asynchat asyncore audioop cgi cgitb chunk crypt distutils imghdr imp lib2to3 mailcap msilib nis \
+    nntplib ossaudiodev pipes smtpd sndhdr spwd sunau telnetlib uu xdrlib";
+
 const SCRIPTS: &[&str] = &[
     "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "vue", "svelte",
 ];
@@ -572,9 +576,12 @@ impl<'a> Project<'a> {
             let files = self.modules.get(dotted)?;
             // Python looks in its own library before anywhere else, but for the folder of the script it runs. That is not
             // a folder with an `__init__.py`, whose files are run as parts of a package.
-            let own = PYTHON.split(' ').any(|name| name == dotted);
+            let top = dotted.split('.').next().unwrap_or(dotted);
+            let listed = |names: &str| names.split(' ').any(|name| name == top);
+            let own = listed(PYTHON);
             let beside = |other: &str| {
-                let home = folder_of(other.strip_suffix("/__init__.py").unwrap_or(other));
+                let module = other.trim_end_matches(".py").trim_end_matches("/__init__");
+                let home = dotted.split('.').fold(module, |path, _| folder_of(path));
                 home == folder_of(file) && !self.repo.known.contains(&join(home, "__init__.py"))
             };
             // Two packages can both have `utils`; the nearest one is meant.
@@ -592,7 +599,7 @@ impl<'a> Project<'a> {
                 .max_by_key(shared);
             // A script elsewhere can add a folder to `sys.path`. A name only one file has means that file.
             let only = match &files[..] {
-                [(path, _)] if !own => Some(path),
+                [(path, _)] if !own && !listed(DROPPED) => Some(path),
                 _ => None,
             };
             near.or(only).cloned()

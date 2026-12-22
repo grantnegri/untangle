@@ -457,6 +457,7 @@ impl<'a> Scan<'a> {
                     // No second `{` belongs in here. Reading on past one costs the rest of the file for every import that
                     // is cut off.
                     self.step(1);
+                    self.skip_blank();
                     while self.at < self.bytes.len() && !matches!(self.peek(0), b'{' | b'}') {
                         self.step(1);
                         self.skip_blank();

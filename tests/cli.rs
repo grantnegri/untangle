@@ -499,9 +499,19 @@ fn a_loose_script_does_not_stand_in_for_a_standard_module() {
         ("svc/pkg/__init__.py", ""),
         ("svc/pkg/json.py", "x = 1\n"),
         ("svc/pkg/far.py", "import json\n"),
+        ("mail/email/utils.py", "x = 1\n"),
+        ("mail/sends.py", "import email.utils\n"),
+        ("mailer/reads.py", "from email.utils import parseaddr\n"),
+        ("old/imp.py", "x = 1\n"),
+        ("old/loads.py", "import imp\n"),
+        ("older/loads_too.py", "import imp\n"),
     ]);
     let (_, text) = repo.run(&["layers", "--in", ".", "--json"]);
     assert!(text.contains("\"files\":2,\"typesOnly\":false"), "{text}");
+    assert!(
+        !text.contains("mailer/") && !text.contains("older/"),
+        "{text}"
+    );
     assert!(
         text.contains("app/adds_a_path.py:1 uses tools/run.py") && !text.contains("uses svc"),
         "{text}"
@@ -705,6 +715,13 @@ fn a_repository_cannot_have_git_start_its_programs() {
         ("a.py", "def parse_config(): pass\n"),
         (".gitattributes", "* filter=x diff=x\n"),
     ]);
+    // A repository inside this one has settings of its own.
+    let inner = repo.0.join("inner");
+    fs::create_dir_all(&inner).unwrap();
+    let inner = Repo(inner);
+    inner.git(&["init", "-q", "-b", "main"]);
+    inner.commit(&[(".gitattributes", "* filter=inner\n"), ("a.txt", "a\n")]);
+    repo.commit(&[]);
     let ran = repo.0.join(".git/ran");
     let program = format!("touch '{}'; cat", ran.display());
     for key in [
@@ -716,12 +733,35 @@ fn a_repository_cannot_have_git_start_its_programs() {
         repo.git(&["config", key, &program]);
     }
     repo.git(&["config", "filter.x.required", "true"]);
+    inner.git(&["config", "filter.inner.clean", &program]);
+    fs::write(inner.0.join("a.txt"), "b\n").unwrap();
     fs::write(repo.0.join("AGENTS.md"), "Call `parse_config` now.\n").unwrap();
     fs::write(repo.0.join("a.py"), "def read_config(): pass\n").unwrap();
     let (_, text) = repo.run(&["names"]);
     assert!(text.contains("1 of 1 code names"), "{text}");
     repo.run(&["layers"]);
     assert!(!ran.exists());
+}
+
+/// Containers and CI pass `safe.directory` this way, and Git reads nothing without it.
+#[test]
+fn git_settings_from_the_environment_still_count() {
+    let repo = Repo::new(&[
+        ("AGENTS.md", "Call `parse_config`.\n"),
+        ("a.py", "def parse_config(): pass\n"),
+    ]);
+    repo.commit(&[("a.py", "def read_config(): pass\n")]);
+    let output = Command::new(env!("CARGO_BIN_EXE_untangle"))
+        .arg("names")
+        .current_dir(&repo.0)
+        .env("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+        .env("GIT_CONFIG_COUNT", "1")
+        .env("GIT_CONFIG_KEY_0", "safe.directory")
+        .env("GIT_CONFIG_VALUE_0", "*")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("are gone from the code"), "{text}");
 }
 
 #[cfg(unix)]

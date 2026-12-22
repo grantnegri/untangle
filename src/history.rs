@@ -39,7 +39,14 @@ pub fn once_had(
     }
     // A file changed or deleted since the last commit has a version in it that is not today's.
     let filters = without_filters(root);
-    let compare = ["diff-index", "--name-only", "-z", "HEAD"];
+    // In a submodule Git would start another Git, which reads that repository's settings.
+    let compare = [
+        "diff-index",
+        "--ignore-submodules=all",
+        "--name-only",
+        "-z",
+        "HEAD",
+    ];
     let changed = output(unfiltered(root, &filters).args(compare), None).ok()?;
     let changed: HashSet<&str> = changed.split('\0').collect();
     let (today, paths): (HashSet<String>, HashSet<String>) = versions(root, "HEAD")
@@ -168,8 +175,11 @@ fn without_filters(root: &Path) -> Vec<(String, String)> {
 /// Git for a command that reads files on disk.
 fn unfiltered(root: &Path, filters: &[(String, String)]) -> Command {
     let mut command = git_command(root);
-    command.env("GIT_CONFIG_COUNT", filters.len().to_string());
-    for (at, (key, value)) in filters.iter().enumerate() {
+    // Whoever started us may pass settings the same way, such as `safe.directory`. Ours go after them.
+    let given = std::env::var("GIT_CONFIG_COUNT").ok();
+    let given: usize = given.and_then(|count| count.parse().ok()).unwrap_or(0);
+    command.env("GIT_CONFIG_COUNT", (given + filters.len()).to_string());
+    for (at, (key, value)) in (given..).zip(filters) {
         command.env(format!("GIT_CONFIG_KEY_{at}"), key);
         command.env(format!("GIT_CONFIG_VALUE_{at}"), value);
     }

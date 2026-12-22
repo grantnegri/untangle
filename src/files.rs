@@ -63,7 +63,7 @@ pub fn parse_settings(text: &str) -> Result<Settings, String> {
             }
             "allow" => {
                 let expected = "allow FROM -> TO FILES";
-                let (from, rest) = rest.split_once("->").ok_or_else(|| bad(expected))?;
+                let (from, rest) = split_outside(rest, "->").ok_or_else(|| bad(expected))?;
                 let (to, files) = rest
                     .trim()
                     .rsplit_once(char::is_whitespace)
@@ -157,24 +157,28 @@ pub fn quoted(unit: &str) -> String {
             std::iter::repeat_n(c, times)
         })
         .collect();
-    if unit.contains(char::is_whitespace) || unit.contains('#') {
+    if unit.contains(char::is_whitespace) || unit.contains('#') || unit.contains("->") {
         format!("\"{unit}\"")
     } else {
         unit.to_string()
     }
 }
 
-/// The setting on a line and the reason after `#`, which counts only outside `"…"`.
+/// The setting on a line and the reason after `#`.
 fn without_reason(line: &str) -> (&str, &str) {
+    split_outside(line, "#").map_or((line, ""), |(setting, why)| (setting, why.trim()))
+}
+
+/// Split at the first `mark` that is not inside `"…"`.
+fn split_outside<'a>(text: &'a str, mark: &str) -> Option<(&'a str, &'a str)> {
     let mut inside = false;
-    for (at, c) in line.char_indices() {
-        match c {
-            '"' => inside = !inside,
-            '#' if !inside => return (&line[..at], line[at + 1..].trim()),
-            _ => {}
+    for (at, c) in text.char_indices() {
+        inside ^= c == '"';
+        if !inside && text[at..].starts_with(mark) {
+            return Some((&text[..at], &text[at + mark.len()..]));
         }
     }
-    (line, "")
+    None
 }
 
 /// Tests, stories and fixtures repeat themselves on purpose and may import anything.
@@ -523,6 +527,7 @@ mod tests {
         assert!(holds("src/rules", "src/rules.rs") && holds("src/rules", "src/rules/a.rs"));
         assert!(!holds("src/rules", "src/rules.ts"));
         assert_eq!(quoted("a\n\"b"), "a??b");
+        assert_eq!(quoted("a->b"), "\"a->b\"");
         assert!(matches(&quoted("a\n\"b"), "a\n\"b/c.ts"));
     }
 
@@ -552,6 +557,11 @@ mod tests {
         assert_eq!(
             (odd.layers[0].why.as_str(), odd.allowed[0].from.as_str()),
             ("why", "my app")
+        );
+        let arrow = parse_settings("allow \"a->b\" -> \"c -> d\" 2\n").unwrap();
+        assert_eq!(
+            (arrow.allowed[0].from.as_str(), arrow.allowed[0].to.as_str()),
+            ("a->b", "c -> d")
         );
         assert_eq!(
             (quoted("my app"), quoted("app")),
