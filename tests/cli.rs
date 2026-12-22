@@ -1,0 +1,747 @@
+//! The commands, run through the binary on small Git repositories.
+
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+struct Repo(PathBuf);
+
+impl Drop for Repo {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+impl Repo {
+    fn new(files: &[(&str, &str)]) -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let name = format!(
+            "untangle-test-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        );
+        let repo = Repo(std::env::temp_dir().join(name));
+        fs::create_dir_all(&repo.0).unwrap();
+        repo.git(&["init", "-q", "-b", "main"]);
+        repo.commit(files);
+        repo
+    }
+
+    fn commit(&self, files: &[(&str, &str)]) {
+        for (path, text) in files {
+            let path = self.0.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        self.git(&["add", "-A"]);
+        self.git(&[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "commit",
+            "-qm",
+            "change",
+        ]);
+    }
+
+    fn git(&self, arguments: &[&str]) {
+        let done = Command::new("git")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .arg("-C")
+            .arg(&self.0)
+            .args(arguments)
+            .status()
+            .unwrap();
+        assert!(done.success(), "git {arguments:?}");
+    }
+
+    /// The exit status and everything printed.
+    fn run(&self, arguments: &[&str]) -> (i32, String) {
+        let out = Command::new(env!("CARGO_BIN_EXE_untangle"))
+            .args(arguments)
+            .arg("--repo")
+            .arg(&self.0)
+            .output()
+            .unwrap();
+        let text = [out.stdout, out.stderr].concat();
+        (out.status.code().unwrap(), String::from_utf8(text).unwrap())
+    }
+}
+
+const BUTTON: &str =
+    "export function Button(props) {\n  return <button className=\"btn\" {...props} />\n}\n";
+const USES_BUTTON: &str = "import { Button } from './ui/button'\nexport const Page = () => <Button onClick={go}>Go</Button>\n";
+
+#[test]
+fn a_plain_element_is_reported_only_where_its_package_uses_the_component() {
+    let repo = Repo::new(&[
+        ("app/package.json", "{\"name\":\"app\"}"),
+        ("app/src/ui/button.tsx", BUTTON),
+        (
+            "app/src/ui/toggle.tsx",
+            "export const Toggle = () => <button>on</button>\n",
+        ),
+        ("app/src/a.tsx", USES_BUTTON),
+        ("app/src/b.tsx", USES_BUTTON),
+        (
+            "app/src/c.tsx",
+            "export const Late = () => <button onClick={go}>Go</button>\n",
+        ),
+        ("site/package.json", "{\"name\":\"site\"}"),
+        (
+            "site/src/d.tsx",
+            "export const Site = () => <button>Go</button>\n",
+        ),
+    ]);
+    let (status, text) = repo.run(&["components"]);
+    assert_eq!(status, 0);
+    assert!(
+        text.contains("Button is used 2 times in 2 files; <button> is written by hand 1 time"),
+        "{text}"
+    );
+    assert!(text.contains("app/src/c.tsx:1  Late"), "{text}");
+    // Its neighbour in the library, and a package that has no Button.
+    assert!(
+        !text.contains("toggle.tsx") && !text.contains("site/"),
+        "{text}"
+    );
+}
+
+#[test]
+fn small_components_that_share_a_name_are_not_one_component() {
+    let local = |body: &str| {
+        format!(
+            "const Label = (props) => <span className=\"x y\">{{props.children}}</span>\nexport const {body} = () => <div><Label>a</Label><label>b</label></div>\n"
+        )
+    };
+    let repo = Repo::new(&[
+        ("package.json", "{}"),
+        ("src/a.tsx", &local("A")),
+        ("src/b.tsx", &local("B")),
+    ]);
+    let (_, text) = repo.run(&["components"]);
+    assert!(text.contains("0 elements written by hand"), "{text}");
+}
+
+#[test]
+fn the_same_markup_is_grouped_once_at_its_largest() {
+    let row = |name: &str, label: &str| {
+        format!(
+            "export const {name} = () => (\n  <div className=\"row gap\">\n    <Switch id=\"{label}\" checked={{on}} onCheckedChange={{set}} />\n    <Label htmlFor=\"{label}\" className=\"text small\">{label}</Label>\n  </div>\n)\n"
+        )
+    };
+    let repo = Repo::new(&[
+        ("src/a.tsx", &row("SoundSwitch", "Sound")),
+        ("src/b.tsx", &row("LightSwitch", "Light")),
+        ("src/a.test.tsx", &row("TestSwitch", "Test")),
+    ]);
+    let (_, text) = repo.run(&["components"]);
+    assert!(
+        text.contains("1 repeated piece of markup in 2 places"),
+        "{text}"
+    );
+    assert!(
+        text.contains("3 elements × 2, the same structure"),
+        "{text}"
+    );
+    assert!(text.contains("SoundSwitch (all of it)"), "{text}");
+}
+
+const LOOPED: &[(&str, &str)] = &[
+    (
+        "src/ui/page.ts",
+        "import { save } from '../store/save'\nimport { rule } from '../rules/rule'\n",
+    ),
+    ("src/ui/format.ts", "export const format = 1\n"),
+    (
+        "src/store/save.ts",
+        "import { rule } from '../rules/rule'\nexport const save = rule\n",
+    ),
+    (
+        "src/rules/rule.ts",
+        "import { format } from '../ui/format'\nexport const rule = format\n",
+    ),
+    ("src/rules/more.ts", "export const more = 1\n"),
+];
+
+#[test]
+fn a_loop_names_its_lightest_link_and_the_way_it_runs_against() {
+    let (status, text) = Repo::new(LOOPED).run(&["layers"]);
+    assert_eq!(status, 0);
+    assert!(text.contains("Loop of 3: rules, store, ui"), "{text}");
+    assert!(
+        text.contains("rules -> ui in 1 file, against ui -> rules"),
+        "{text}"
+    );
+    assert!(
+        text.contains("src/rules/rule.ts:1 uses src/ui/format.ts"),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_check_holds_code_to_the_layers_as_written() {
+    let repo = Repo::new(LOOPED);
+    let (status, text) = repo.run(&["layers", "--check"]);
+    assert_eq!(status, 2);
+    assert!(text.contains("sets no layers"), "{text}");
+
+    let layers = "layer screens: src/ui\nlayer state: src/store\nlayer rules: src/rules # plain functions, no screens\n";
+    repo.commit(&[("untangle.txt", layers)]);
+    let (status, text) = repo.run(&["layers", "--check"]);
+    assert_eq!(status, 1);
+    assert!(
+        text.contains(
+            "src/rules (rules) uses src/ui (screens), which is above it, in 1 file; 0 accepted"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("rules is for: plain functions, no screens"),
+        "{text}"
+    );
+
+    repo.commit(&[(
+        "untangle.txt",
+        &format!("{layers}allow src/rules -> src/ui 1 # until format moves down\n"),
+    )]);
+    assert_eq!(repo.run(&["layers", "--check"]).0, 0);
+
+    // One more file is over what was accepted.
+    repo.commit(&[(
+        "src/rules/more.ts",
+        "import { format } from '../ui/format'\nexport const more = format\n",
+    )]);
+    assert_eq!(repo.run(&["layers", "--check"]).0, 1);
+
+    // With the links gone, the check passes and asks for the allowance back.
+    repo.commit(&[
+        ("src/rules/more.ts", "export const more = 1\n"),
+        ("src/rules/rule.ts", "export const rule = 1\n"),
+    ]);
+    let (status, text) = repo.run(&["layers", "--check"]);
+    assert_eq!(status, 0);
+    assert!(text.contains("delete its line"), "{text}");
+
+    repo.commit(&[("src/new/thing.ts", "import { rule } from '../rules/rule'\n")]);
+    let (status, text) = repo.run(&["layers", "--check"]);
+    assert_eq!(status, 1);
+    assert!(
+        text.contains("1 file in no layer") && text.contains("src/new/thing.ts"),
+        "{text}"
+    );
+}
+
+#[test]
+fn proposed_layers_pass_their_own_check() {
+    let repo = Repo::new(&[
+        ("src/ui/page.ts", "import '../store/save'\n"),
+        ("src/store/save.ts", "import '../rules/rule'\n"),
+        ("src/rules/rule.ts", "export const rule = 1\n"),
+    ]);
+    let (_, proposed) = repo.run(&["layers", "--propose"]);
+    repo.commit(&[("untangle.txt", &proposed)]);
+    let (status, text) = repo.run(&["layers", "--check"]);
+    assert_eq!(status, 0, "{proposed}\n{text}");
+}
+
+#[test]
+fn history_tells_a_name_that_went_from_one_that_was_never_here() {
+    let guide = "Call `parse_config` first, then `external_tool`. See `still_here`.\n";
+    let repo = Repo::new(&[
+        ("README.md", guide),
+        ("a.py", "def parse_config(): pass\ndef still_here(): pass\n"),
+    ]);
+    repo.commit(&[(
+        "a.py",
+        "def parse_config_file(): pass\ndef still_here(): pass\n",
+    )]);
+    let (status, text) = repo.run(&["names"]);
+    assert_eq!(status, 0);
+    assert!(
+        text.contains(
+            "1 of 3 code names in 1 guide are gone from the code; 1 were not in it when written"
+        ),
+        "{text}"
+    );
+    let (gone, never) = text.split_once("Not in the code when written").unwrap();
+    assert!(
+        gone.contains("README.md:1  parse_config  the code has parse_config_file"),
+        "{text}"
+    );
+    assert!(
+        never.contains("external_tool") && !text.contains("still_here"),
+        "{text}"
+    );
+
+    // A shallow copy cannot tell them apart, and says so.
+    let copy = Repo(repo.0.with_extension("shallow"));
+    let from = format!("file://{}", repo.0.display());
+    repo.git(&[
+        "clone",
+        "-q",
+        "--depth",
+        "1",
+        &from,
+        copy.0.to_str().unwrap(),
+    ]);
+    let (_, text) = copy.run(&["names"]);
+    assert!(
+        text.contains("2 of 3 code names") && text.contains("Without its full history"),
+        "{text}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn copies_and_the_page_use_the_report_jscpd_writes() {
+    use std::os::unix::fs::PermissionsExt;
+    let body = "  const a = 1\n  const b = 2\n  return a + b + x\n}\n";
+    let repo = Repo::new(&[
+        ("src/a.ts", &format!("export function total(x) {{\n{body}")),
+        (
+            "src/b.ts",
+            &format!("// </script>\nexport function total(x) {{\n{body}"),
+        ),
+        (
+            "src/generated/c.ts",
+            &format!("export function total(x) {{\n{body}"),
+        ),
+    ]);
+    let tools = Repo(repo.0.with_extension("tools"));
+    fs::create_dir_all(&tools.0).unwrap();
+    let side = |file: &str, line: usize| {
+        format!(
+            "{{:file \"{file}\", :start-line {line}, :end-line {}}}",
+            line + 4
+        )
+    };
+    let pair = |left: &str, right: &str| format!("{{:score 1.0 :left {left} :right {right}}}");
+    let (a, b, c) = (
+        side("src/a.ts", 1),
+        side("src/b.ts", 2),
+        side("src/generated/c.ts", 1),
+    );
+    let report = format!(
+        "{{:candidates [{} {} {}]}}",
+        pair(&a, &b),
+        pair(&a, &c),
+        pair(&b, &c)
+    );
+    let script = "#!/bin/sh\nwhile [ \"$1\" != --output ]; do shift; done\ncp \"$(dirname \"$0\")/report.edn\" \"$2/jscpd-report.edn\"\n";
+    fs::write(tools.0.join("report.edn"), report).unwrap();
+    let jscpd = tools.0.join("jscpd");
+    fs::write(&jscpd, script).unwrap();
+    fs::set_permissions(&jscpd, fs::Permissions::from_mode(0o755)).unwrap();
+    let jscpd = jscpd.to_str().unwrap();
+
+    let (status, text) = repo.run(&["copies", "--jscpd", jscpd]);
+    assert_eq!(status, 0, "{text}");
+    assert!(text.contains("5 lines  total × 2, identical"), "{text}");
+    assert!(!text.contains("generated"), "{text}");
+
+    let page = tools.0.join("page.html");
+    let (status, text) = repo.run(&["--jscpd", jscpd, "--out", page.to_str().unwrap()]);
+    assert_eq!(status, 0, "{text}");
+    let page = fs::read_to_string(page).unwrap();
+    assert!(page.contains("\"name\":\"total\"") && !page.contains("/*DATA*/null"));
+    // Source text cannot end the page's own script.
+    assert_eq!(page.matches("</script>").count(), 1);
+
+    // Without jscpd the other three checks still make a page.
+    let (status, text) = repo.run(&[
+        "--jscpd",
+        "/nonexistent/jscpd",
+        "--out",
+        tools.0.join("p.html").to_str().unwrap(),
+    ]);
+    assert_eq!(status, 0);
+    assert!(
+        text.contains("Functions: not checked. could not run jscpd"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_wrong_option_says_what_is_right() {
+    let repo = Repo::new(&[("a.ts", "")]);
+    let (status, text) = repo.run(&["names", "--check"]);
+    assert_eq!(status, 2);
+    assert!(text.contains("--check works with: layers"), "{text}");
+    let (status, text) = repo.run(&["components", "--alike", "80"]);
+    assert_eq!(status, 2);
+    assert!(text.contains("above 0 and up to 1"), "{text}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_repository_cannot_supply_the_jscpd_that_runs() {
+    use std::os::unix::fs::PermissionsExt;
+    let program = |path: PathBuf, script: &str| {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, script).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    // Git tracks a file that `.gitignore` names, once somebody added it by force.
+    let repo = Repo::new(&[("a.ts", ""), ("gen/b.java", "")]);
+    repo.commit(&[(".gitignore", "gen\n"), (".ignore", "a.ts\n")]);
+    let tools = Repo(repo.0.with_extension("tools"));
+    // npx looks for packages and settings in the folder it starts in and those above, up to one with a manifest.
+    let npx = format!(
+        "#!/bin/sh\npwd > '{0}/started'\nls >> '{0}/started'\ncat config.json >> '{0}/started'\nwhile [ \"$1\" != --output ]; do shift; done\necho '{{:candidates []}}' > \"$2/jscpd-report.edn\"\n",
+        tools.0.display()
+    );
+    program(tools.0.join("npx"), &npx);
+    let path = format!("{}:{}", tools.0.display(), std::env::var("PATH").unwrap());
+    let out = Command::new(env!("CARGO_BIN_EXE_untangle"))
+        .current_dir(&repo.0)
+        .env("PATH", path)
+        .arg("copies")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let started = fs::read_to_string(tools.0.join("started")).unwrap();
+    let (folder, files) = started.split_once('\n').unwrap();
+    assert!(!folder.starts_with(repo.0.to_str().unwrap()), "{started}");
+    assert!(files.contains("package.json"), "{started}");
+    assert!(
+        files.contains("/a.ts\"") && files.contains("/gen/b.java\""),
+        "{started}"
+    );
+
+    // A path to jscpd is read from where the user stands, not from inside the repository.
+    program(repo.0.join("bin/jscpd"), "#!/bin/sh\ntouch ran\n");
+    let out = Command::new(env!("CARGO_BIN_EXE_untangle"))
+        .current_dir(&tools.0)
+        .args(["copies", "--jscpd", "bin/jscpd", "--repo"])
+        .arg(&repo.0)
+        .output()
+        .unwrap();
+    assert!(!out.status.success() && !repo.0.join("ran").exists());
+}
+
+#[test]
+fn rust_paths_reach_the_module_they_mean() {
+    let repo = Repo::new(&[
+        ("Cargo.toml", "[package]\nname = \"tool\"\n"),
+        ("src/lib.rs", "pub mod a;\npub mod b;\npub mod c;\n"),
+        (
+            "src/main.rs",
+            "use tool::a::f;\nmod local;\nfn main() { local::go(); f() }\nmod tests { use super::*; }\n",
+        ),
+        ("src/local.rs", "pub fn go() {}\n"),
+        // `super` in the test module is `a` itself, not the crate.
+        (
+            "src/a.rs",
+            "mod part;\npub fn f() { part::p(); self::part::p() }\nmod checks {\n  use super::f;\n  use super::super::b::g;\n}\n",
+        ),
+        ("src/a/part.rs", "pub fn p() { super::f() }\n"),
+        ("src/deep/mod.rs", "mod one;\nmod two;\n"),
+        ("src/deep/one.rs", "use super::*;\nfn f() { two::g() }\n"),
+        ("src/deep/two.rs", "pub fn g() {}\n"),
+        ("src/b.rs", "pub fn g() {}\n"),
+        ("src/c.rs", "use crate::a;\n"),
+        // A program in `src/bin` is a crate of its own.
+        (
+            "src/bin/extra.rs",
+            "mod b { pub fn g() {} }\nfn main() { crate::b::g(); tool::b::g() }\n",
+        ),
+    ]);
+    let (_, text) = repo.run(&["layers", "--json", "--in", "src"]);
+    let (_, deep) = repo.run(&["layers", "--json", "--in", "src/deep"]);
+    assert!(
+        deep.contains("src/deep/one.rs:2 uses src/deep/two.rs"),
+        "{deep}"
+    );
+    let units: Vec<&str> = text
+        .split("\"name\":\"")
+        .skip(1)
+        .map(|part| part.split('"').next().unwrap())
+        .collect();
+    let edges: Vec<String> = text
+        .split("{\"from\":")
+        .skip(1)
+        .map(|part| {
+            let number = |text: &str| {
+                units[text[..text.find(',').unwrap()].parse::<usize>().unwrap()].to_string()
+            };
+            let to = part.split_once("\"to\":").unwrap().1;
+            format!("{} -> {}", number(part), number(to))
+        })
+        .collect();
+    assert_eq!(
+        edges,
+        [
+            "a -> b.rs",
+            "bin -> b.rs",
+            "c.rs -> a",
+            "main.rs -> a",
+            "main.rs -> local.rs"
+        ],
+        "{text}"
+    );
+}
+
+#[test]
+fn a_loose_script_does_not_stand_in_for_a_standard_module() {
+    let repo = Repo::new(&[
+        ("tools/json.py", "x = 1\n"),
+        ("tools/run.py", "import json\n"),
+        ("app/main.py", "import json\nimport tools.json\n"),
+        ("app/other.py", "import json\n"),
+        ("app/adds_a_path.py", "import run\n"),
+        ("app/deep/x.py", "y = 1\n"),
+        ("svc/pyproject.toml", ""),
+        ("svc/json.py", "x = 1\n"),
+        ("svc/near.py", "import json\n"),
+        ("svc/pkg/__init__.py", ""),
+        ("svc/pkg/json.py", "x = 1\n"),
+        ("svc/pkg/far.py", "import json\n"),
+    ]);
+    let (_, text) = repo.run(&["layers", "--in", ".", "--json"]);
+    assert!(text.contains("\"files\":2,\"typesOnly\":false"), "{text}");
+    assert!(
+        text.contains("app/adds_a_path.py:1 uses tools/run.py") && !text.contains("uses svc"),
+        "{text}"
+    );
+    let (_, text) = repo.run(&["layers", "--in", "svc", "--json"]);
+    assert!(
+        text.contains("svc/near.py:1 uses svc/json.py") && !text.contains("far.py"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_draft_of_the_layers_passes_whatever_the_folders_are_called() {
+    let package = |name: &str| format!("{{\"name\":\"{name}\"}}");
+    let repo = Repo::new(&[
+        ("package.json", &package("top")),
+        ("start.ts", "import 'my-app'\n"),
+        ("src/my app/package.json", &package("my-app")),
+        ("src/my app/index.ts", "import 'inner'\nimport 'c'\n"),
+        ("src/my app/inner/package.json", &package("inner")),
+        ("src/my app/inner/index.ts", "import 'c'\n"),
+        ("c/package.json", &package("c")),
+        ("c/index.ts", "import 'my-app'\n"),
+        ("c/more.ts", "import 'inner'\n"),
+    ]);
+    let (_, draft) = repo.run(&["layers", "--propose"]);
+    assert!(
+        draft.contains(": .\n") && draft.contains("\"src/my app\""),
+        "{draft}"
+    );
+    assert_eq!(draft.matches("\nallow ").count(), 2, "{draft}");
+    repo.commit(&[("untangle.txt", &draft)]);
+    let (status, text) = repo.run(&["layers", "--check"]);
+    assert_eq!(status, 0, "{draft}\n{text}");
+    assert!(
+        !text.contains("accepts more than there is"),
+        "{draft}\n{text}"
+    );
+}
+
+#[test]
+fn the_map_of_a_folder_needs_a_folder_with_code() {
+    let repo = Repo::new(LOOPED);
+    let (status, text) = repo.run(&["layers", "--in", "nope"]);
+    assert_eq!(status, 2);
+    assert!(text.contains("no code in `nope`"), "{text}");
+    assert_eq!(repo.run(&["layers", "--in", "."]).0, 0);
+}
+
+#[test]
+fn a_name_is_looked_for_in_everything_but_the_guides() {
+    let repo = Repo::new(&[
+        (
+            "AGENTS.md",
+            "`made_by_tool`, `from_vendor`, `old_letters`, `only_a_rule`, `only_a_note`\n",
+        ),
+        ("src/a.gen.py", "made_by_tool = 1\n"),
+        ("vendor/lib.py", "from_vendor = 1\n"),
+        (".gitattributes", "*.gen.py linguist-generated\n"),
+        (".cursor/rules/style.mdc", "only_a_rule\n"),
+        ("notes/one.txt", "only_a_note\n"),
+    ]);
+    fs::write(repo.0.join("old.py"), b"# caf\xe9\nold_letters = 1\n").unwrap();
+    let (_, text) = repo.run(&["names", "--docs", "notes/*.txt"]);
+    assert!(
+        text.contains("only_a_rule") && text.contains("only_a_note"),
+        "{text}"
+    );
+    for there in ["made_by_tool", "from_vendor", "old_letters"] {
+        assert!(!text.contains(there), "{text}");
+    }
+}
+
+#[test]
+fn a_file_that_moved_takes_its_old_name_with_it() {
+    let repo = Repo::new(&[
+        ("AGENTS.md", "Run `old_thing`.\n"),
+        ("old_thing.py", "x = 1\n"),
+    ]);
+    repo.git(&["mv", "old_thing.py", "new_thing.py"]);
+    let gone = "1 of 1 code names in 1 guide are gone";
+    let (_, text) = repo.run(&["names"]);
+    assert!(text.contains(gone), "{text}");
+    repo.commit(&[]);
+    let (_, text) = repo.run(&["names"]);
+    assert!(text.contains(gone), "{text}");
+}
+
+#[test]
+fn a_rename_not_committed_yet_is_still_a_name_that_went() {
+    let repo = Repo::new(&[
+        ("AGENTS.md", "Call `parse_config`.\n"),
+        ("a.py", "def parse_config(): pass\n"),
+    ]);
+    // Settings that name a missing file stop `git blame` by itself.
+    repo.git(&["config", "blame.ignoreRevsFile", ".missing"]);
+    fs::write(repo.0.join("a.py"), "def read_config(): pass\n").unwrap();
+    let (_, text) = repo.run(&["names"]);
+    assert!(
+        text.contains("1 of 1 code names in 1 guide are gone"),
+        "{text}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn links_out_of_the_repository_are_not_followed() {
+    let repo = Repo::new(&[("inside/a.ts", "import '../b'\n"), ("b.ts", "")]);
+    let outside = Repo(repo.0.with_extension("outside"));
+    fs::create_dir_all(&outside.0).unwrap();
+    fs::write(outside.0.join("a.ts"), "import '../b'\n").unwrap();
+    fs::write(outside.0.join("rules"), "layer secret: inside\n").unwrap();
+    fs::remove_dir_all(repo.0.join("inside")).unwrap();
+    std::os::unix::fs::symlink(&outside.0, repo.0.join("inside")).unwrap();
+    let (_, text) = repo.run(&["layers", "--json"]);
+    assert!(!text.contains("uses b.ts"), "{text}");
+    std::os::unix::fs::symlink(outside.0.join("rules"), repo.0.join("untangle.txt")).unwrap();
+    let (status, text) = repo.run(&["layers", "--check"]);
+    assert_eq!(status, 2);
+    assert!(!text.contains("secret"), "{text}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_name_cannot_steer_the_terminal() {
+    let repo = Repo::new(&[
+        ("src/\u{1b}[2Jx.ts", "import './ok'\n"),
+        ("src/ok.ts", "import './\u{1b}[2Jx'\n"),
+        ("src/z.ts", "import './ok'\n"),
+    ]);
+    let (_, text) = repo.run(&["layers", "--in", "src"]);
+    assert!(
+        text.contains("\\u{1b}[2Jx.ts") && !text.contains('\u{1b}'),
+        "{text}"
+    );
+    let (_, draft) = repo.run(&["layers", "--propose"]);
+    fs::write(repo.0.join("untangle.txt"), &draft).unwrap();
+    assert_eq!(repo.run(&["layers", "--check"]).0, 0, "{draft}");
+    fs::write(repo.0.join("untangle.txt"), "\u{1b}[2J x\n").unwrap();
+    let (status, text) = repo.run(&["layers"]);
+    assert_eq!(status, 2);
+    assert!(!text.contains('\u{1b}'), "{text}");
+}
+
+#[test]
+fn a_draft_gives_every_file_that_takes_part_a_layer() {
+    let one = [
+        ("package.json", "{}"),
+        ("src/a/x.ts", "import '../b/x'\n"),
+        ("src/b/x.ts", "import '../c/x'\n"),
+        ("src/c/x.ts", ""),
+    ];
+    let two = [
+        ("p1/package.json", "{\"name\":\"p1\"}"),
+        ("p1/src/a/x.ts", "import '../b/x'\nimport '../c/x'\n"),
+        ("p1/src/b/x.ts", ""),
+        ("p1/src/c/x.ts", ""),
+        ("p2/package.json", "{\"name\":\"p2\"}"),
+    ];
+    for (files, more) in [
+        (&one[..], vec![("vite.config.ts", "import './src/a/x'\n")]),
+        (
+            &one,
+            vec![
+                ("scripts/build.ts", "import './lib'\nimport '../src/c/x'\n"),
+                ("scripts/lib.ts", ""),
+                ("src/c/y.ts", "import '../../scripts/lib'\n"),
+            ],
+        ),
+        (
+            &two,
+            vec![
+                ("p2/src/a/x.ts", "import '../b/x'\n"),
+                ("p2/src/b/x.ts", ""),
+            ],
+        ),
+        (
+            &two,
+            vec![
+                ("p2/src/a.ts", "import 'p1/src/a/x'\n"),
+                ("tools/run.ts", "import './lib'\n"),
+                ("tools/lib.ts", ""),
+            ],
+        ),
+    ] {
+        let repo = Repo::new(&[files, &more].concat());
+        let (_, draft) = repo.run(&["layers", "--propose"]);
+        repo.commit(&[("untangle.txt", &draft)]);
+        let (status, text) = repo.run(&["layers", "--check"]);
+        assert_eq!(status, 0, "{draft}\n{text}");
+        assert!(!text.contains("accepts more"), "{draft}\n{text}");
+    }
+}
+
+/// A repository can come with its own `.git`, whose settings name programs.
+#[cfg(unix)]
+#[test]
+fn a_repository_cannot_have_git_start_its_programs() {
+    let repo = Repo::new(&[
+        ("AGENTS.md", "Call `parse_config`.\n"),
+        ("a.py", "def parse_config(): pass\n"),
+        (".gitattributes", "* filter=x diff=x\n"),
+    ]);
+    let ran = repo.0.join(".git/ran");
+    let program = format!("touch '{}'; cat", ran.display());
+    for key in [
+        "filter.x.clean",
+        "filter.x.process",
+        "diff.x.textconv",
+        "core.fsmonitor",
+    ] {
+        repo.git(&["config", key, &program]);
+    }
+    repo.git(&["config", "filter.x.required", "true"]);
+    fs::write(repo.0.join("AGENTS.md"), "Call `parse_config` now.\n").unwrap();
+    fs::write(repo.0.join("a.py"), "def read_config(): pass\n").unwrap();
+    let (_, text) = repo.run(&["names"]);
+    assert!(text.contains("1 of 1 code names"), "{text}");
+    repo.run(&["layers"]);
+    assert!(!ran.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_reader_that_stops_early_is_not_an_error() {
+    let repo = Repo::new(LOOPED);
+    for arguments in [
+        &["--help"][..],
+        &["--version"],
+        &["layers"],
+        &["layers", "--json"],
+    ] {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let status = Command::new(env!("CARGO_BIN_EXE_untangle"))
+            .args(arguments)
+            .current_dir(&repo.0)
+            .stdout(writer)
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(0), "{arguments:?}");
+    }
+}

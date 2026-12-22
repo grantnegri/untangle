@@ -1,0 +1,18 @@
+[workspace]
+
+[package]
+name = "untangle"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Finds rebuilt components, copied functions, backwards dependencies and docs that name code which no longer exists"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/grantnegri/untangle"
+keywords = ["duplicates", "refactoring", "architecture", "react", "agents"]
+categories = ["command-line-utilities", "development-tools"]
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+
+[profile.release]
+lto = "thin"
