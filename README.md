@@ -117,7 +117,7 @@ src/ui/card.tsx
   2  export Card(title, children?)  4 files  section>h2  # A box with a heading.
 ```
 
-`section>h2` is a heading inside a section, and `a>(b+c)` is an `a` around a `b` and a `c`. With `--json`, each component also has one real place that uses it. Your agent matches what you describe, such as "a small box that opens next to a button", against that list. It can also take pictures of components that may be the same, alone or on the screen they appear on, and compare them side by side. `untangle` itself runs none of your code.
+`section>h2` is a heading inside a section, and `a>(b+c)` is an `a` around a `b` and a `c`. With `--json`, each component also has one real place that uses it. Your agent matches what you describe, such as "a small box that opens next to a button", against that list. For components it would merge, it can also take pictures of the screens they appear on and compare them side by side, if your project already has a preview or an app that runs. `untangle` itself runs none of your code.
 
 ## With Your Agent
 
