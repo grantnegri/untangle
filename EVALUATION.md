@@ -40,6 +40,8 @@ With samples of this size, each share could be off by about 15 points either way
 
 What was not measured: how much it misses. Two functions that do the same job with different code are outside what `copies` looks for, and how well an agent finds them from the inventory was not measured.
 
+The list of components that share a name came later and was not part of these samples. Nor were components of one or two elements, such as a status dot.
+
 ## How well it reads code
 
 The scanner is small and has no parser library behind it, so it was compared with the real compilers.
@@ -61,6 +63,7 @@ The 9 are type files that sit beside a script of the same name. The 170 lead to 
 
 - **0.8 alike:** the level jscpd, dupehound and fallow use for whole functions.
 - **At least 3 elements, and 12 different tags, attributes, classes and nestings:** the author's choice. Below that, any two labels in a box match.
+- **At least 6 classes, attributes and nestings for a component of one or two elements:** the author's choice. A status dot has that many, and a plain wrapper does not.
 - **110 characters:** a `.js` file whose lines average more counts as minified, as in GitHub's [Linguist](https://github.com/github-linguist/linguist).
 - **60 levels of nested markup:** twice a limit that already changed nothing in these five projects. Without one, a broken file could take minutes or crash the tool.
 - **10 lines for "one short expression":** the author's choice. The ones that readers turned down ran from 5 to 9 lines.

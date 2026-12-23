@@ -1,5 +1,6 @@
 //! What the terminal shows. Lists stop after the largest findings and say how many more there are.
 
+use crate::Named;
 use crate::copies::{self, Copies, Kind};
 use crate::files::{SETTINGS, Settings, quoted};
 use crate::imports::Uses;
@@ -12,6 +13,18 @@ use std::cmp::Reverse;
 
 /// An author's choice: about a screen of findings. `--all` lists the rest.
 const SHOWN: usize = 15;
+
+/// Author's choices, so that a component takes a line. The JSON has all of it.
+const PROPS: usize = 80;
+const DRAWS: usize = 100;
+
+fn short(text: &str, wide: usize) -> String {
+    let mut cut: String = text.chars().take(wide).collect();
+    if cut.len() < text.len() {
+        cut.push('…');
+    }
+    cut
+}
 
 pub struct Text {
     pub all: bool,
@@ -99,7 +112,7 @@ impl Text {
         }
     }
 
-    pub fn components_line(&mut self, found: &Reuse) {
+    pub fn components_line(&mut self, found: &Reuse, named: &Named) {
         let real = || found.repeated.iter().filter(|group| group.apart.is_none());
         let places: usize = real().map(|group| group.places.len()).sum();
         let by_hand = found.bypassed.as_ref().map_or(String::new(), |found| {
@@ -110,14 +123,22 @@ impl Text {
             )
         });
         self.line(&format!(
-            "Components: {} of markup in {}{by_hand}",
+            "Components: {} of markup in {}; {} used by more than one component{by_hand}",
             plural(real().count(), "repeated piece"),
             plural(places, "place"),
+            plural(
+                named
+                    .groups
+                    .iter()
+                    .filter(|group| group.apart.is_none())
+                    .count(),
+                "name"
+            ),
         ));
     }
 
-    pub fn components(&mut self, found: &Reuse) {
-        self.components_line(found);
+    pub fn components(&mut self, found: &Reuse, named: &Named) {
+        self.components_line(found, named);
         let bypassed = found.bypassed.as_deref().unwrap_or_default();
         if !bypassed.is_empty() {
             self.heading("Written by hand, though a component exists");
@@ -155,6 +176,22 @@ impl Text {
                 });
             },
         );
+        if !named.groups.is_empty() {
+            self.heading("The same name for different components");
+        }
+        self.list(&named.groups, |page, group| {
+            page.line(&format!(
+                "  {} × {}{}",
+                group.name,
+                group.places.len(),
+                often_fine(group.apart)
+            ));
+            page.places(&group.places, |&at| {
+                let entry = &named.inventory.entries[at];
+                let draws = named.parts[at].as_ref().map_or("", |part| &part.draws);
+                format!("{}:{}  {}", entry.file, entry.line, short(draws, DRAWS))
+            });
+        });
     }
 
     pub fn copies_line(&mut self, found: &[Copies], users: &Users) {
@@ -438,16 +475,6 @@ impl Text {
 
     /// Components only, each with what it takes, what it draws and where it is used.
     pub fn parts(&mut self, found: &Inventory, parts: &[Option<Part>]) {
-        /// Author's choices, so that a component takes a line. The JSON has all of it.
-        const PROPS: usize = 80;
-        const DRAWS: usize = 100;
-        let short = |text: &str, wide: usize| {
-            let mut cut: String = text.chars().take(wide).collect();
-            if cut.len() < text.len() {
-                cut.push('…');
-            }
-            cut
-        };
         let known: Vec<(&Entry, &Part)> = found
             .entries
             .iter()

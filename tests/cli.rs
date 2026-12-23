@@ -154,6 +154,92 @@ fn the_same_markup_is_grouped_once_at_its_largest() {
     assert!(text.contains("SoundSwitch (all of it)"), "{text}");
 }
 
+#[test]
+fn components_that_share_a_name_are_listed_though_their_markup_differs() {
+    let card = |draws: &str| {
+        format!(
+            "function StatCard({{ label }}) {{\n  return {draws}\n}}\nexport const use = () => <StatCard label=\"a\" />\n"
+        )
+    };
+    let row = |name: &str| format!("export const {name} = () => <li><b>a</b></li>\n");
+    let panel = "export const Panel = () => (\n  <div className=\"row gap\">\n    <Switch id=\"a\" checked={on} onCheckedChange={set} />\n    <Label htmlFor=\"a\" className=\"text small\">a</Label>\n  </div>\n)\n";
+    let repo = Repo::new(&[
+        ("package.json", "{}"),
+        ("src/a.tsx", &card("<div><p>{label}</p><p>1</p></div>")),
+        ("src/b.tsx", &card("<section>{label}</section>")),
+        ("src/a.test.tsx", &card("<i>{label}</i>")),
+        // Only loads the real one.
+        (
+            "src/app.tsx",
+            "const StatCard = lazy(() => import('./a'))\n",
+        ),
+        // One component for two platforms, two versions of a file, and what a framework asks for.
+        ("src/tab.tsx", &row("Tab")),
+        ("src/tab.web.tsx", &row("Tab")),
+        ("src/list.tsx", &row("List")),
+        ("src/list.old.tsx", &row("List")),
+        ("src/x/layout.tsx", &row("Layout")),
+        ("src/y/layout.tsx", &row("Layout")),
+        // Already listed as the same markup.
+        ("src/c.tsx", panel),
+        ("src/d.tsx", panel),
+    ]);
+    let (_, text) = repo.run(&["components"]);
+    assert!(
+        text.contains("1 name used by more than one component"),
+        "{text}"
+    );
+    assert!(
+        text.contains("  StatCard × 2\n      src/a.tsx:1  div>p*2\n      src/b.tsx:1  section\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("List × 2, often fine: versions of one file"),
+        "{text}"
+    );
+    for name in ["Tab ×", "Layout ×", "Panel ×"] {
+        assert!(!text.contains(name), "{name}\n{text}");
+    }
+    let (_, json) = repo.run(&["components", "--json"]);
+    assert!(
+        json.contains("\"sameName\":[{\"name\":\"StatCard\",\"apart\":null,\"onePackage\":true,\"places\":[{\"file\":\"src/a.tsx\",\"line\":1,\"endLine\":3,\"exported\":false,\"props\":[\"label\"],\"draws\":\"div>p*2\",\"usedIn\":1"),
+        "{json}"
+    );
+}
+
+#[test]
+fn a_component_of_one_element_is_compared_when_it_looks_like_something() {
+    let dot = |name: &str, on: &str| {
+        format!(
+            "function {name}({{ status }}) {{\n  const color = status === '{on}' ? 'green' : 'red'\n  return <span className={{`inline-block h-2 w-2 rounded-full shrink-0 ${{color}}`}} title={{status}} />\n}}\n"
+        )
+    };
+    let repo = Repo::new(&[
+        (
+            "src/a.tsx",
+            &(dot("JobDot", "done") + &dot("MailDot", "sent")),
+        ),
+        // Too little to go by, and part of something larger.
+        (
+            "src/b.tsx",
+            "export const A = () => <div className=\"flex\">a</div>\nexport const B = () => <div className=\"flex\">b</div>\n",
+        ),
+        (
+            "src/c.tsx",
+            "export const C = () => <p><span className=\"inline-block h-2 w-2 rounded-full shrink-0\" title=\"c\" /></p>\n",
+        ),
+    ]);
+    let (_, text) = repo.run(&["components"]);
+    assert!(
+        text.contains("1 repeated piece of markup in 2 places"),
+        "{text}"
+    );
+    assert!(
+        text.contains("JobDot (all of it)") && text.contains("MailDot (all of it)"),
+        "{text}"
+    );
+}
+
 const LOOPED: &[(&str, &str)] = &[
     (
         "src/ui/page.ts",

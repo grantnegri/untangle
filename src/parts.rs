@@ -154,7 +154,7 @@ pub fn read(repo: &Repo, project: &Project, inventory: &Inventory) -> Vec<Option
 }
 
 /// `a/rail` for `a/rail.web.tsx` and for `a/rail.tsx`.
-fn without_platform(file: &str) -> &str {
+pub fn without_platform(file: &str) -> &str {
     let path = without_ending(file);
     match path.rsplit_once('.') {
         Some((base, version)) if PLATFORMS.contains(&version) => base,

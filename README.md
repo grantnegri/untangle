@@ -63,6 +63,17 @@ The same markup in several places
 
 It reads TSX and JSX and compares tags, attributes, class names and nesting. The words on the screen don't count, so two screens match even when they say different things.
 
+The same thing is often written again with other markup, so components that share a name are listed too, with what each one draws. Private ones count, because a component that stays inside its file is often why there is a second.
+
+```text
+The same name for different components
+  StatCard × 2
+      src/screens/Billing.tsx:40  div>div*2
+      src/screens/Dashboard.tsx:12  div>p*3
+```
+
+A shared name is a reason to look, not proof: two different things can both be called `Section`.
+
 `--by-hand` also lists plain elements, such as a `<button>`, where the project has a component for them. It is off by default because most of those are right as they are.
 
 ### Functions Written More Than Once
@@ -106,7 +117,7 @@ src/ui/card.tsx
   2  export Card(title, children?)  4 files  section>h2  # A box with a heading.
 ```
 
-`section>h2` is a heading inside a section, and `a>(b+c)` is an `a` around a `b` and a `c`. With `--json`, each component also has one real place that uses it. Your agent matches what you describe, such as "a small box that opens next to a button", against that list. It can also take pictures of components that may be the same and compare them side by side. `untangle` itself runs none of your code.
+`section>h2` is a heading inside a section, and `a>(b+c)` is an `a` around a `b` and a `c`. With `--json`, each component also has one real place that uses it. Your agent matches what you describe, such as "a small box that opens next to a button", against that list. It can also take pictures of components that may be the same, alone or on the screen they appear on, and compare them side by side. `untangle` itself runs none of your code.
 
 ## With Your Agent
 
@@ -182,6 +193,7 @@ What it leaves out or can't see:
 - Two functions that do the same job in different ways are not found by `copies`. The skill has your agent look for them in the inventory.
 - One changed line weighs a lot in a short function, and can push it below the default. `--alike 0.7` looks lower and finds more, with more noise.
 - A copy in a file that only another unused file imports is not marked. Nor is one in a file whose other functions are used.
+- Components that do the same job with different names and different markup are not found by `components`. The skill has your agent look for them in the inventory.
 - Vue and Svelte templates are not compared as components, and their outline is left empty.
 - The count of files that use a component follows imports. A component that a framework loads by itself, such as a page, shows 0.
 

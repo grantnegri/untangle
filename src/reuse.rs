@@ -17,6 +17,11 @@ pub const FLOOR: f64 = 0.8;
 /// a tree has to compare. Counting repeats would let any two plain tables match on their rows of `<th>`.
 const MIN_FEATURES: usize = 12;
 
+/// The same for a component that is only one or two elements, such as a status dot. The label in a box is a component
+/// already, so less will do, but it has to look like something: a tag and at least
+/// this many classes, attributes and nestings.
+const MIN_SMALL: usize = 6;
+
 /// Attributes that say where an element sits or how it is wired, not what it is.
 const IGNORED: &[&str] = &["key", "ref", "id", "style", "class", "className"];
 
@@ -98,6 +103,8 @@ struct Item<'a> {
     /// Items are in document order, so an element's own markup is `at + 1..end`.
     end: usize,
     whole: bool,
+    /// It is the only markup its component has.
+    alone: bool,
     /// Sorted feature numbers, with repeats.
     features: Vec<u32>,
 }
@@ -124,7 +131,10 @@ pub fn find(repo: &Repo, alike: f64, by_hand: bool) -> Reuse {
     let mut items: Vec<Item> = Vec::new();
     for (file, (trees, _)) in read.iter().enumerate() {
         for tree in trees {
+            let at = items.len();
             add(&mut items, &mut names, file, &tree.owner, &tree.root, true);
+            let own = trees.iter().filter(|other| other.owner == tree.owner);
+            items[at].alone = is_component(&tree.owner) && own.count() == 1;
         }
     }
     let place = |item: &Item| {
@@ -194,6 +204,7 @@ fn add<'a>(
         element,
         end: at,
         whole,
+        alone: false,
         features: Vec::new(),
     });
     for child in &element.children {
@@ -264,10 +275,14 @@ fn repeated(
     // Trees with the same features stand together from the start, and one of them is compared for all.
     let mut same: BTreeMap<&[u32], Vec<usize>> = BTreeMap::new();
     for (at, item) in items.iter().enumerate() {
-        if item.element.tag.is_empty()
-            || size(at) < MIN_ELEMENTS
-            || distinct(&item.features) < MIN_FEATURES
-        {
+        let kinds = distinct(&item.features);
+        // Two icons differ in what they draw, and little else is there to compare.
+        let small = item.alone
+            && is_plain(&item.element.tag)
+            && !item.element.tag.eq_ignore_ascii_case("svg")
+            && kinds > MIN_SMALL;
+        let enough = size(at) >= MIN_ELEMENTS && kinds >= MIN_FEATURES;
+        if item.element.tag.is_empty() || !(enough || small) {
             continue;
         }
         same.entry(&item.features).or_default().push(at);

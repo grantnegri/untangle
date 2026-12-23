@@ -9,6 +9,7 @@ mod imports;
 mod inventory;
 mod json;
 mod layers;
+mod namesakes;
 mod parts;
 mod report;
 mod reuse;
@@ -18,6 +19,10 @@ mod users;
 
 use files::{Repo, SETTINGS};
 use imports::Project;
+use inventory::Inventory;
+use namesakes::Namesakes;
+use parts::Part;
+use reuse::Reuse;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -30,7 +35,7 @@ Usage: untangle [COMMAND] [OPTIONS]
 
 Commands:
   report       Both of these on one HTML page, with the maps of `layers` behind them (the default)
-  components   Markup written again instead of reused (TSX, JSX)
+  components   Markup written again instead of reused, and components that share a name (TSX, JSX)
   copies       Functions written more than once (15 languages, through jscpd)
 
 Also:
@@ -191,10 +196,11 @@ fn run(options: &Options) -> Result<bool, String> {
     match options.command.as_str() {
         "components" => {
             let found = reuse::find(&repo, alike, options.by_hand);
+            let named = Named::read(&repo, &Project::read(&repo), &found);
             if options.json {
-                text.out = report::components(&found);
+                text.out = report::components(&found, &named);
             } else {
-                text.components(&found);
+                text.components(&found, &named);
             }
         }
         "copies" => {
@@ -227,6 +233,26 @@ fn run(options: &Options) -> Result<bool, String> {
     }
     print(text.out.trim_end())?;
     Ok(passed)
+}
+
+/// The components that share a name, and what is known of each.
+struct Named {
+    inventory: Inventory,
+    parts: Vec<Option<Part>>,
+    groups: Vec<Namesakes>,
+}
+
+impl Named {
+    fn read(repo: &Repo, project: &Project, found: &Reuse) -> Self {
+        let inventory = inventory::read(repo);
+        let parts = parts::read(repo, project, &inventory);
+        let groups = namesakes::find(repo, &inventory, &parts, &found.repeated);
+        Self {
+            inventory,
+            parts,
+            groups,
+        }
+    }
 }
 
 fn run_layers(repo: &Repo, options: &Options, text: &mut Text) -> Result<bool, String> {
@@ -280,7 +306,8 @@ fn run_report(repo: &Repo, options: &Options, alike: f64, text: &mut Text) -> Re
     let maps = layers::maps(repo, &project.packages, &uses);
     let check = (!repo.settings.layers.is_empty()).then(|| layers::check(repo, &uses));
     text.line("Written twice");
-    text.components_line(&components);
+    let named = Named::read(repo, &project, &components);
+    text.components_line(&components, &named);
     match &copies {
         Ok(copies) => text.copies_line(copies, &users),
         // The others need nothing from outside, so they are still worth having.
@@ -294,7 +321,7 @@ fn run_report(repo: &Repo, options: &Options, alike: f64, text: &mut Text) -> Re
     let page = report::page(
         repo,
         copies.as_deref().map(|copies| (copies, &users)),
-        &components,
+        (&components, &named),
         &maps,
         check.as_ref(),
         &uses,

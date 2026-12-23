@@ -1,5 +1,6 @@
 //! JSON for each command, and the HTML page that holds them all.
 
+use crate::Named;
 use crate::copies::{self, Copies};
 use crate::files::Repo;
 use crate::imports::Uses;
@@ -26,7 +27,33 @@ fn reason(apart: Option<&str>) -> String {
     apart.map_or("null".to_string(), quote)
 }
 
-pub fn components(found: &Reuse) -> String {
+/// One of several components with the same name.
+fn namesake(named: &Named, at: usize) -> String {
+    let entry = &named.inventory.entries[at];
+    format!(
+        "{{\"file\":{},\"line\":{},\"endLine\":{},\"exported\":{}{}}}",
+        quote(&entry.file),
+        entry.line,
+        entry.end_line,
+        entry.exported,
+        named.parts[at].as_ref().map_or(String::new(), known_of)
+    )
+}
+
+/// What is known of a component beside its place.
+fn known_of(part: &Part) -> String {
+    let props = part.props.as_ref();
+    let props = props.map(|props| list(props.iter().map(|name| quote(name))));
+    format!(
+        ",\"props\":{},\"draws\":{},\"usedIn\":{},\"usedAt\":{}",
+        props.unwrap_or("null".to_string()),
+        reason((!part.draws.is_empty()).then_some(part.draws.as_str())),
+        part.used_in,
+        reason(part.used_at.as_deref())
+    )
+}
+
+pub fn components(found: &Reuse, named: &Named) -> String {
     let repeated = found.repeated.iter().map(|group| {
         format!(
             "{{\"opening\":{},\"apart\":{},\"elements\":{},\"removable\":{},\"least\":{:.3},\"spread\":{},\"places\":{}}}",
@@ -49,14 +76,24 @@ pub fn components(found: &Reuse) -> String {
             list(item.places.iter().map(place))
         )
     };
+    let same_name = named.groups.iter().map(|group| {
+        format!(
+            "{{\"name\":{},\"apart\":{},\"onePackage\":{},\"places\":{}}}",
+            quote(&group.name),
+            reason(group.apart),
+            group.one_package,
+            list(group.places.iter().map(|&at| namesake(named, at)))
+        )
+    });
     // `null` says that nobody looked.
     let bypassed = found.bypassed.as_ref();
     let bypassed = bypassed.map_or("null".to_string(), |found| list(found.iter().map(item)));
     format!(
-        "{{\"files\":{},\"elements\":{},\"repeated\":{},\"bypassed\":{}}}",
+        "{{\"files\":{},\"elements\":{},\"repeated\":{},\"sameName\":{},\"bypassed\":{}}}",
         found.files,
         found.elements,
         list(repeated),
+        list(same_name),
         bypassed
     )
 }
@@ -171,17 +208,7 @@ pub fn inventory(found: &Inventory, parts: &[Option<Part>], components: bool) ->
         .zip(parts)
         .filter(|(entry, _)| entry.component || !components)
         .map(|(entry, part)| {
-            let part = part.as_ref().map_or(String::new(), |part| {
-                let props = part.props.as_ref();
-                let props = props.map(|props| list(props.iter().map(|name| quote(name))));
-                format!(
-                    ",\"props\":{},\"draws\":{},\"usedIn\":{},\"usedAt\":{}",
-                    props.unwrap_or("null".to_string()),
-                    reason((!part.draws.is_empty()).then_some(part.draws.as_str())),
-                    part.used_in,
-                    reason(part.used_at.as_deref())
-                )
-            });
+            let part = part.as_ref().map_or(String::new(), known_of);
             format!(
                 "{{\"name\":{},\"kind\":\"{}\",\"exported\":{},\"signature\":{},\"file\":{},\"line\":{},\"endLine\":{},\"doc\":{}{part}}}",
                 quote(&entry.name),
@@ -211,7 +238,7 @@ pub fn inventory(found: &Inventory, parts: &[Option<Part>], components: bool) ->
 pub fn page(
     repo: &Repo,
     found: Result<(&[Copies], &Users), &String>,
-    reuse: &Reuse,
+    (reuse, named): (&Reuse, &Named),
     maps: &[Map],
     check: Option<&Check>,
     uses: &Uses,
@@ -236,6 +263,13 @@ pub fn page(
             .entry(&place.file)
             .or_default()
             .push((place.line, place.end_line));
+    }
+    for &at in named.groups.iter().flat_map(|group| &group.places) {
+        let entry = &named.inventory.entries[at];
+        wanted
+            .entry(&entry.file)
+            .or_default()
+            .push((entry.line, entry.end_line));
     }
     let sources = wanted.into_iter().map(|(file, mut ranges)| {
         ranges.sort_unstable();
@@ -262,7 +296,7 @@ pub fn page(
     let data = format!(
         "{{\"repo\":{},\"components\":{},\"copies\":{},\"copiesError\":{},\"layers\":{},\"source\":{{{}}}}}",
         quote(&name),
-        components(reuse),
+        components(reuse, named),
         found.map_or("null".to_string(), |(found, users)| copies(found, users)),
         found.err().map_or("null".to_string(), |error| quote(error)),
         layers(maps, check, uses),

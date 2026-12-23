@@ -286,14 +286,16 @@ const sorted = (groups, order) => groups.sort((a, b) => order === 'places' ? b.p
 // ---- components ----------------------------------------------------------------------------------------------------
 
 function components() {
-  const { bypassed, repeated } = data.components
-  const set = repeated.filter(group => group.apart).length, apart = check(`Often fine (${set.toLocaleString()})`)
+  const { bypassed, repeated, sameName } = data.components
+  const set = [...repeated, ...sameName].filter(group => group.apart).length, apart = check(`Often fine (${set.toLocaleString()})`)
   const across = check('In different files only'), order = choice('Order', { removable: 'Most to remove first', places: 'Most places first', spread: 'Furthest apart first' })
   return tab('Markup that was written again instead of reused. The project may already have the component. If it does not, the repeated piece may be one that nobody has named yet.', [...(set ? [apart] : []), across, order], text => {
     const skip = (bypassed || []).filter(item => has(text, item.component, item.element, item.places.map(place => place.file)))
     const same = sorted(repeated.filter(group => (!group.apart || apart.box.checked) && (!across.box.checked || fileCount(group.places) > 1)
       && has(text, group.opening, group.places.map(place => `${place.file} ${place.owner}`))), order.value)
     const most = Math.max(1, ...same.map(group => group.removable))
+    const named = sameName.filter(group => (!group.apart || apart.box.checked) && has(text, group.name, group.places.map(place => place.file)))
+    const widest = Math.max(1, ...named.map(group => group.places.length))
     return [
       ...bypassed ? [el('h2', {}, 'Written by hand, though a component exists'),
       el('p', { className: 'aside' }, 'Clickable cards, menu rows and custom controls are often right as plain elements.'),
@@ -313,6 +315,12 @@ function components() {
           ...compare(group.places, place => `${at(place)}  ${place.owner}`),
           task(`This markup is written ${group.places.length} times, ${alikeness(group.least)}:\n${listed(group.places)}\n\nLook for an existing component that already does this. If there is none, decide whether the places should always change together. If so, make one component, pass in what differs, and use it in all of them. If they only look alike today, leave them and say why. Check the changed screens and run their tests.`),
         ]), text || across.box.checked ? 'Nothing here matches the filter.' : 'No repeated markup found.'),
+      el('h2', {}, 'The same name for different components', el('small', {}, 'the markup can differ and the job be the same')),
+      rows(named, group => row(group.places.length.toLocaleString(), 'components', part(group.places.length / widest), group.name,
+        `${group.places.filter(place => place.exported).length} exported${group.onePackage ? '' : ', each in another package'}${fine(group)}: ${group.places.map(place => place.file).slice(0, 4).join(', ')}`, () => [
+          ...compare(group.places, at),
+          task(`${group.places.length} components are called \`${group.name}\`:\n${listed(group.places)}\n\nRead each one and a place that uses it. Do they do the same job for the person looking at the screen? If so, keep one where all of them can reach it, pass in what differs, and use it everywhere. If they are different things that share a name, leave them and say so. Check the changed screens and run their tests.`),
+        ]), text ? 'Nothing here matches the filter.' : 'No two components share a name.'),
     ]
   })
 }
@@ -451,7 +459,7 @@ function layers() {
 // ---- tabs ----------------------------------------------------------------------------------------------------------
 
 const tabs = {
-  components: ['Components', (data.components.bypassed || []).length + real(data.components.repeated), components],
+  components: ['Components', (data.components.bypassed || []).length + real(data.components.repeated) + real(data.components.sameName), components],
   copies: ['Copies', data.copies ? real(data.copies.families) : 'not checked', copies],
   layers: ['Layers', plural(data.layers.maps.reduce((sum, map) => sum + map.knots.length, 0), 'loop'), layers],
 }
