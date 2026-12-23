@@ -1,6 +1,6 @@
 ---
 name: untangle
-description: "Find and fix code that was written again instead of reused, parts of a codebase that depend on each other both ways, and docs that name code which is gone. Use when asked to deduplicate, find un-reused or rebuilt components, consolidate copied functions, untangle or deconvolute a codebase, map or enforce layers, break import cycles, or check that AGENTS.md and README still match the code."
+description: "Find and fix code that was written again instead of reused, parts of a codebase that depend on each other both ways, and docs that name code which is gone, and keep any of it from getting worse. Use when asked for a structure or technical debt audit, whether the code is getting messier, to deduplicate, find un-reused or rebuilt components, consolidate copied functions, untangle or deconvolute a codebase, map or enforce layers, break import cycles, or check that AGENTS.md and README still match the code."
 ---
 
 # Untangle
@@ -13,6 +13,7 @@ If the command is missing, ask before installing it: `cargo install --git https:
 
 - **They want to see the state of the code:** run `untangle`, give them the page it writes, and name the two or three findings you would start with and why. Change nothing.
 - **They ask about one kind of problem, or several in order:** run those commands with `--json` and follow their sections below. The page is not needed.
+- **They ask whether it is getting worse, or want an audit they can repeat:** use `untangle drift`, below.
 - **They want the codebase cleaned up:** show them the page first and agree on a first batch. Take one finding, or one family of findings, per change, so each can be reviewed and undone alone.
 
 Before editing, read the repository's own rules, and check that nobody else is changing the same files. If the output is full of vendored, generated or archived code, run again with `--skip PATTERN`. To keep that for next time, put `skip PATTERN` lines in `untangle.txt`.
@@ -74,6 +75,33 @@ To keep layers once they are right:
 `gone: true` means the code had that name when a line using it was written. `near` lists names in today's code that contain it or that it contains, often what it was renamed to. If they don't settle it, `git log -S NAME -- FOLDER` finds the change that dropped it; without a folder that can take minutes. Then fix the sentence, not only the word: the instruction around it may be out of date too. If nothing replaced it, delete the instruction.
 
 `gone: false` means the name was never in the code. It is usually another tool's name or an example. Read it, and fix it only if it is wrong. Leave dated records as they are.
+
+## Getting worse: `untangle drift`
+
+"Refactor until it's clean" has no finish line, and the agent doing the work decides when to stop. This gives every refactor a number to move. It counts checks switched off in the code, files behind backwards links and, with `--copies`, the lines that one shared function would save. It exits with 1 when one of them has risen since `untangle-baseline.json`.
+
+It also lists the longest files, the widest folders and the folders that change together, and fails on none of them. A file isn't bad at 500 lines and worse at 501, and a limit somebody made up gets obeyed or gamed.
+
+- **First time:** nothing can have risen yet. Show the person the counts, then save them with `--accept` and commit the file. Put `untangle drift` in CI to keep the gate.
+- **When a count rose:** find the commit and the reason. If the author copied a neighboring file, fix that file first, or it will be copied again.
+- **Choosing what to fix:** rank by how much a count would fall, whether people use that code every day, and what the change costs. If the person asked only for an audit, stop at a short list: the files, every caller, the simplest fix, and how you would show that nothing changed.
+
+Then fix one thing at a time, and land each before you start the next:
+
+1. If no test covers what will move, write one and see it pass on the old code.
+2. Look for callers that the import graph can't see: computed imports, routes, package scripts, scheduled jobs, configuration and docs.
+3. Change every caller, delete the old version, and add the check that stops it coming back, all in one change.
+4. Keep bugs separate. If behavior would change, it is a bug fix or a product decision, so give it its own commit or ask.
+5. Count again. The number you aimed at should fall and no other should rise. Then run `--accept` and commit.
+
+Some changes only fool the counter:
+
+- A file split into helpers that import back from it is still one file, now with a loop.
+- Imports sent through an index file still form the loop they formed before.
+- A copy edited until it no longer matches is still a copy. When copied lines fall, something should have been deleted.
+- A finding silenced on its line has been moved, not fixed.
+
+The counts come from text, so a switch named inside a string counts too. A steady count says that the structure isn't getting worse, not that the design is right.
 
 ## Finish
 
