@@ -91,14 +91,19 @@ A short function with one changed line can fall below the default. Use `--alike 
 
 ## The same job with different code: `untangle inventory --json`
 
-`copies` compares how code is built, so it misses two functions that do one job in two ways. The inventory lists every top-level function and component as facts: name, signature, file, first and last line, doc comment, and `exported`, whether other files can use it. Private ones are listed because a helper nobody else can import is often written again. The JSON has one entry a line. It makes no claim about which belong together. That is your judgement, so say so when you report it.
+`copies` compares how code is built, so it misses two functions that do one job in two ways. The inventory lists every top-level function and component as facts: name, signature, file, first and last line, doc comment, and `exported`, whether other files can use it. Private ones are listed because a helper nobody else can import is often written again. The JSON has one entry a line. It makes no claim about which belong together. That is your judgement, so say so when you report it. Test files are left out on purpose, helpers and fixtures included: tests repeat themselves to stay readable. Don't search them yourself unless the person asks for that.
 
 **To find them, when asked to look for duplicates beyond `copies`:**
 
 1. Save the list to a file outside the repository: `untangle inventory --json > FILE`. On a large repository it is far too long to read in one go, and reading it that way misses most groups. **Take one kind of job at a time, across the whole repository,** and finish it before the next: dates and times, money and numbers, paths and URLs, slugs and ids, retries and timeouts, error text, parsing and validating, reading settings, grouping and sorting, strings and escaping. Then add the kinds this project is about.
 2. For each kind, search names, signatures and doc comments with many words for it, in every folder: for dates `date|time|ago|elapsed|duration|relative|format.*(day|hour)`, without look-alikes such as `update` and `validate`. Print only name, file, line and the start of the signature, so the matches fit on a few pages, and read them all. Pass over functions that only return a fixed value, icons, and ones that only load a module (`lazy(() => import(…))`). Set copies made on purpose aside, as above.
    Then group by the job, not the name. Compare what goes in, what comes out and what the doc comment says, and think of the other words for it: format, render, to string; fetch, load, get. Most pairs have different names.
-3. Open every function in a group before you report it. Compare edge cases: empty input, rounding, time zones, errors. Drop the group if they only sound alike. Report the ones you are sure of; look closer at the others first, or leave them out and say how many.
+3. Open every function in a group before you report it. Compare edge cases: empty input, rounding, time zones, errors. Drop the group if they only sound alike, and also when:
+   - the places already call one shared function, so each is a thin wrapper around it;
+   - each is a single expression;
+   - the code was ported from another library and is kept close to it. A comment, a license or the names usually say so.
+
+   Report the ones you are sure of; look closer at the others first, or leave them out and say how many.
 4. Say which kinds of job you went through, since others were not looked at. Report each group with its places, what differs, and which one you would keep. Then ask the question from the top of this page. A difference may be a bug in one of them. If the one to keep has `"exported": false`, merging means exporting it, or moving it to a place every caller can reach.
 
 Methods, functions inside objects, and functions inside other functions are not in the list. Search the code for those.
