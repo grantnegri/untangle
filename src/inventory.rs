@@ -5,7 +5,7 @@
 //! rule in this tool, so finding them is left to a reader, and this is the list to read.
 
 use crate::files::{Lines, Repo, folder_of, is_generated, is_product, parallel};
-use crate::imports::{script_parts, skip_quoted, stem_of};
+use crate::imports::{raw_string, script_parts, skip_quoted, stem_of};
 use crate::parts::clause;
 use crate::script;
 use std::collections::{HashMap, HashSet};
@@ -152,8 +152,19 @@ pub fn past(text: &str, at: usize, lang: Lang) -> usize {
             }
             (at + end + 1).min(text.len())
         }
+        _ if lang == Lang::Rust => rust_quoted(text, at).unwrap_or(at + first),
         _ => skip_quoted(text, at).unwrap_or(at + first),
     }
+}
+
+/// Past the comment, string or character that starts at `at` in Rust, `r"…"`, `br#"…"#` and `cr"…"` included.
+fn rust_quoted(text: &str, at: usize) -> Option<usize> {
+    let inside_a_word = text[..at].chars().next_back().is_some_and(is_name);
+    let mark = ["br", "cr", "r"]
+        .into_iter()
+        .find(|mark| !inside_a_word && text[at..].starts_with(mark));
+    mark.and_then(|mark| raw_string(text, at + mark.len()))
+        .or_else(|| skip_quoted(text, at))
 }
 
 /// How far a Python string runs, its closing mark included.
@@ -905,7 +916,7 @@ fn rust(text: &str) -> Vec<Found> {
     let mut item = None;
     let mut public = false;
     while at < text.len() {
-        if let Some(end) = skip_quoted(text, at) {
+        if let Some(end) = rust_quoted(text, at) {
             at = end;
             continue;
         }
@@ -1352,6 +1363,13 @@ mod tests {
                 .collect();
             assert_eq!(places, expected, "{text}");
         }
+    }
+
+    #[test]
+    fn a_rust_raw_string_does_not_hide_what_follows() {
+        let text = "fn a() { r#\"a \" // {\"#; }\nfn b(c: u8) { br\"\\\"; cr##\"\"#\"##; r#type(); }\nfn d() {}\n";
+        let names: Vec<String> = rust(text).into_iter().map(|found| found.name).collect();
+        assert_eq!(names, ["a", "b", "d"]);
     }
 
     #[test]

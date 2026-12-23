@@ -941,7 +941,7 @@ fn after_quote(text: &str, at: usize) -> usize {
 }
 
 /// The end of a raw string whose `#`s or opening quote are at `at`.
-fn raw_string(text: &str, at: usize) -> Option<usize> {
+pub fn raw_string(text: &str, at: usize) -> Option<usize> {
     let hashes = text[at..].bytes().take_while(|byte| *byte == b'#').count();
     let inside = text[at + hashes..].strip_prefix('"')?;
     let close = format!("\"{}", "#".repeat(hashes));
