@@ -103,13 +103,13 @@ src/cart/store.ts
   2-11  export orderTotal(items: Item[]): number  # What the customer pays.
 ```
 
-`untangle inventory` lists every function and component at the top level of a file, with its signature, file, lines and doc comment, in TypeScript, JavaScript, Rust and Python. It says which ones other files can use. The rest are listed too, because a helper that stays private to its file is often written again in the next one. It gives no scores and no opinion on what belongs together. The skill has your agent read the list, open what may be the same, and look there before it writes a new helper. That part is the model's judgement, so two runs can differ.
+`untangle inventory` lists every function and component at the top level of a file, with its signature, file, lines and doc comment, in TypeScript, JavaScript, Rust and Python. It says which ones other files can use. The rest are listed too, because a helper that stays private to its file is often written again in the next one. It gives no scores and no opinion on what belongs together. The skill has your agent go through the list one kind of job at a time, such as dates, paths or retries, open what may be the same, and look there before it writes a new helper. That part is the model's judgement, so two runs can differ.
 
 Methods are not listed, nor are functions kept inside an object, a class or another function.
 
 ### The Component You Already Have
 
-It is hard to look for a component when you don't know its name. `--components` lists them all with what tells them apart: the props, how many files use each one, and what it draws.
+`--components` lists every component with what tells them apart: the props, how many files use each one, and what it draws.
 
 ```text
 $ untangle inventory --components
@@ -117,7 +117,7 @@ src/ui/card.tsx
   2  export Card(title, children?)  4 files  section>h2  # A box with a heading.
 ```
 
-`section>h2` is a heading inside a section, and `a>(b+c)` is an `a` around a `b` and a `c`. With `--json`, each component also has one real place that uses it. Your agent matches what you describe, such as "a small box that opens next to a button", against that list. For components it would merge, it can also take pictures of the screens they appear on and compare them side by side, if your project already has a preview or an app that runs. `untangle` itself runs none of your code.
+`section>h2` is a heading inside a section, and `a>(b+c)` is an `a` around a `b` and a `c`. With `--json`, each component also has one real place that uses it. Your agent matches what you describe, such as "a small box that opens next to a button", against the code and that list. For components it would merge, it can also take pictures of the screens they appear on and compare them side by side, if your project already has a preview or an app that runs. `untangle` itself runs none of your code.
 
 ## With Your Agent
 
