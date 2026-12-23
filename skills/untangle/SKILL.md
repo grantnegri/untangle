@@ -1,6 +1,6 @@
 ---
 name: untangle
-description: "Finds what a codebase wrote twice: components rebuilt by hand, and functions that were copied and drifted apart. Use when asked to deduplicate, find un-reused or rebuilt components, find or consolidate copied functions, find functions that do the same job with different code, check whether a helper exists before writing one, look for a fix that one copy missed, or clean up repeated code. Also maps what depends on what, for breaking import cycles and holding layers in CI."
+description: "Finds what a codebase wrote twice: components rebuilt by hand, and functions that were copied and drifted apart. Use when asked to deduplicate, find un-reused or rebuilt components, find or consolidate copied functions, find functions that do the same job with different code, check whether a helper exists before writing one, look for a fix that one copy missed, or clean up repeated code. Also maps what depends on what, for breaking import cycles and holding layers in CI, and checks whether AGENTS.md and README still name code that exists."
 ---
 
 # Untangle
@@ -11,7 +11,7 @@ If the command is missing, ask before installing it: `cargo install --git https:
 
 ## Start with what the person wants
 
-- **They want to see the state of the code:** run `untangle`, give them the page it writes, and name the two or three components or copies you would start with and why. Bring up layers only if they asked or a merge depends on them. Change nothing.
+- **They want to see the state of the code:** run `untangle`, give them the page it writes, and name the two or three components or copies you would start with and why. Bring up layers or names only if they asked or a merge depends on them. Change nothing.
 - **They ask about one kind of problem, or several in order:** run those commands with `--json` and follow their sections below. The page is not needed.
 - **They want the codebase cleaned up:** show them the page first and agree on a first batch. Take one finding, or one family of findings, per change, so each can be reviewed and undone alone.
 
@@ -91,8 +91,12 @@ To keep layers once they are right:
 2. The draft ends with an `allow FROM -> TO FILES` line for each link that runs against the order today. After changing the layers, run `untangle layers --check` and bring those lines up to date, each with `# why`. The number may only go down.
 3. Put `untangle layers --check` in CI, and link `untangle.txt` from the repository's agent instructions.
 
-## Finish
+## Also: names, `untangle names --json`
 
-A repository's own guides may still name a function you merged or deleted. If `jit-doc-tree` is installed, `jit-doc-tree names` lists the code names in `AGENTS.md`, `README.md` and similar files that the code no longer has. Otherwise search the guides for each name you removed.
+`gone: true` means the code had that name when a line using it was written. `near` lists names in today's code that contain it or that it contains, often what it was renamed to. If they don't settle it, `git log -S NAME -- FOLDER` finds the change that dropped it; without a folder that can take minutes. Then fix the sentence, not only the word: the instruction around it may be out of date too. If nothing replaced it, delete the instruction.
+
+`gone: false` means the name was never in the code. It is usually another tool's name or an example. Read it, and fix it only if it is wrong. Leave dated records as they are.
+
+## Finish
 
 Run the same command again and compare. Report what you merged and what you left with the reason, any missed fix you found, the checks you ran, and what you could not check.

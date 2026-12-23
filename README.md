@@ -152,6 +152,10 @@ This fails when a file uses a layer above its own, or when it links to code that
 
 A folder stands for everything in it. When two lines fit a file, the longer path decides. Put a path with a space in `"quotes"`.
 
+### Docs That Name Code Which Is Gone
+
+`untangle names` lists the `code names` in your `README.md`, `AGENTS.md` and similar files that the code no longer has. Git history tells a name that went away from one that was never yours, such as another tool's command.
+
 ## How Far to Trust It
 
 Every finding is a suggestion to read, not a fault. Independent AI readers judged samples from five codebases:
@@ -183,7 +187,7 @@ What it leaves out or can't see:
 | Check how the accuracy was measured | [Evaluation](EVALUATION.md) |
 | Find unused exports, files and dependencies | [knip](https://knip.dev) |
 | Set fixed rules on single imports | [dependency-cruiser](https://github.com/sverweij/dependency-cruiser) |
-| Check which rules reach your coding agent, or find docs that name code which is gone | [jit-doc-tree](https://github.com/grantnegri/jit-doc-tree) |
+| Check which rules reach your coding agent | [jit-doc-tree](https://github.com/grantnegri/jit-doc-tree) |
 | See the project both tools come from | [The Pennant Run factory](https://factory.pennant.run) |
 
 ## License

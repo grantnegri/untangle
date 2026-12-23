@@ -373,13 +373,13 @@ fn read(root: &Path, file: &str) -> Option<Vec<u8>> {
 }
 
 /// Text in any encoding that keeps ASCII, or `None` for binary data.
-fn any_text(bytes: &[u8]) -> Option<String> {
+pub fn any_text(bytes: &[u8]) -> Option<String> {
     (!bytes.contains(&0)).then(|| String::from_utf8_lossy(bytes).into_owned())
 }
 
 /// Git, without the programs a repository's own settings can have it start: a file watcher, or a transport that fetches
 /// what a partial clone left out.
-fn git_command(folder: &Path) -> Command {
+pub fn git_command(folder: &Path) -> Command {
     let mut command = Command::new("git");
     command
         .arg("-C")
@@ -412,12 +412,12 @@ fn marked_files(root: &Path, listed: &str) -> Result<BTreeSet<String>, String> {
         .collect())
 }
 
-fn git(folder: &Path, arguments: &[&str], input: Option<&str>) -> Result<String, String> {
+pub fn git(folder: &Path, arguments: &[&str], input: Option<&str>) -> Result<String, String> {
     output(git_command(folder).args(arguments), input)
 }
 
 /// What a Git command prints, or what it says went wrong.
-fn output(command: &mut Command, input: Option<&str>) -> Result<String, String> {
+pub fn output(command: &mut Command, input: Option<&str>) -> Result<String, String> {
     let mut child = command
         .stdin(if input.is_some() {
             Stdio::piped()
