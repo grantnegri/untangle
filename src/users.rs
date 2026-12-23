@@ -5,7 +5,7 @@
 //! a file is not marked.
 
 use crate::copies::Copies;
-use crate::files::{Repo, folder_of, is_source, is_test, parallel};
+use crate::files::{Repo, folder_of, is_product, is_test, parallel};
 use crate::imports::{Project, Uses, join, stem_of, without_ending};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -54,7 +54,7 @@ pub fn read(repo: &Repo, project: &Project, uses: &Uses, found: &[Copies]) -> Us
     let mut users: BTreeMap<String, Standing> = found
         .iter()
         .flat_map(|group| &group.places)
-        .filter(|place| is_source(&place.file))
+        .filter(|place| is_product(&place.file))
         .map(|place| (place.file.clone(), Standing::default()))
         .collect();
     if users.is_empty() {
@@ -293,7 +293,7 @@ fn by_mention(
     }
     // Copied folders hold files of the same names, so a mention has to be told apart from one of its twins.
     let mut twins: HashMap<&str, Vec<&str>> = HashMap::new();
-    for file in repo.files.iter().filter(|file| is_source(file)) {
+    for file in repo.files.iter().filter(|file| is_product(file)) {
         let stem = stem_of(file.rsplit('/').next().unwrap_or(file));
         if wanted.contains_key(stem) {
             twins.entry(stem).or_default().push(file);
@@ -453,7 +453,7 @@ fn by_loader(repo: &Repo, open: &[String], users: &mut BTreeMap<String, Standing
         .files
         .iter()
         .map(String::as_str)
-        .filter(|file| is_source(file) && !file.ends_with(".rs"))
+        .filter(|file| is_product(file) && !file.ends_with(".rs"))
         .collect();
     let loaders = parallel(&sources, |from| {
         let text = repo.text(from).unwrap_or_default();

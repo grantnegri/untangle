@@ -1,6 +1,6 @@
 ---
 name: untangle
-description: "Finds what a codebase wrote twice: components rebuilt by hand, and functions that were copied and drifted apart. Use when asked to deduplicate, find un-reused or rebuilt components, find or consolidate copied functions, find functions that do the same job with different code, check whether a helper exists before writing one, look for a fix that one copy missed, or clean up repeated code. Also maps what depends on what, for breaking import cycles and holding layers in CI, and checks whether AGENTS.md and README still name code that exists."
+description: "Finds what a codebase wrote twice: markup written again instead of made a component, and functions that were copied and drifted apart. Use when asked to deduplicate, find un-reused or rebuilt components, find or consolidate copied functions, find functions that do the same job with different code, check whether a helper exists before writing one, look for a fix that one copy missed, or clean up repeated code. Also maps what depends on what, for breaking import cycles and holding layers in CI, and checks whether AGENTS.md and README still name code that exists."
 ---
 
 # Untangle
@@ -27,17 +27,17 @@ Ask one question of every finding: **when one of these changes, must the others 
 - **No:** leave them, however alike they look. Two screens that happen to match today, frozen versions, templates that must stand alone, and packages that should not depend on each other are all good copies.
 - **Unsure:** look at `git log -L START,END:FILE` for each copy. Copies that were fixed together, or where one missed a fix, belong together.
 
-Merging the wrong things costs more than a copy. If the shared version would need a flag for each caller, or its name would need an "and", leave the copies and say so. Findings marked "often fine" are usually fine; read them last.
+Merging the wrong things costs more than a copy. If the shared version would need a flag for each caller, or its name would need an "and", leave the copies and say so. Findings marked "often fine" are usually fine and come last. Among them, `small, with different names` can still hold a helper that was written again under another name, so skim those names when you look for repeated helpers.
 
 ## Components: `untangle components --json`
 
-`bypassed` lists plain elements written where the project has a component. `repeated` lists the same markup in several places. `whole` marks a place that is everything its component draws, so that component can go.
+`repeated` lists the same markup in several places. `whole` marks a place that is everything its component draws, so that component can go.
 
-1. Read the component before any place that skips it: its props, variants and the classes it adds.
-2. For each place, choose one: use the component as it is; add a variant, when several places need the same one; or leave the plain element. Clickable cards, custom controls and inputs inside a larger widget are usually right as they are.
-3. For repeated markup, search for an existing component first, under other names too. If there is none, make one where the design system lives, and pass in what differs. Prefer `children` and a few props to one flag per screen.
-4. Replace every place in the finding, not only the first two, and delete what is no longer used.
-5. Look at the changed screens in every state you touched. A test that passes does not show that spacing or focus changed.
+1. Search for an existing component first, under other names too. Read its props, variants and the classes it adds before you use it. If there is none, make one where the design system lives, and pass in what differs. Prefer `children` and a few props to one flag per screen.
+2. Replace every place in the finding, not only the first two, and delete what is no longer used.
+3. Look at the changed screens in every state you touched. A test that passes does not show that spacing or focus changed.
+
+`bypassed` is null unless you add `--by-hand`. It then lists plain elements, such as a `<button>`, written where the project has a component. Most are right as they are, so use it only when asked who skips a component. For each place, choose one: use the component as it is; add a variant, when several places need the same one; or leave the plain element. Clickable cards, custom controls and inputs inside a larger widget usually stay.
 
 ## Functions: `untangle copies --json`
 

@@ -7,7 +7,7 @@ use crate::inventory::Inventory;
 use crate::json::{list, quote};
 use crate::layers::{Check, Map};
 use crate::names::Names;
-use crate::reuse::{Place, Reuse};
+use crate::reuse::{Bypassed, Place, Reuse};
 use crate::users::Users;
 use std::collections::BTreeMap;
 
@@ -39,7 +39,7 @@ pub fn components(found: &Reuse) -> String {
             list(group.places.iter().map(place))
         )
     });
-    let bypassed = found.bypassed.iter().map(|item| {
+    let item = |item: &Bypassed| {
         format!(
             "{{\"component\":{},\"uses\":{},\"usedIn\":{},\"element\":{},\"places\":{}}}",
             quote(&item.component),
@@ -48,13 +48,16 @@ pub fn components(found: &Reuse) -> String {
             quote(&item.element),
             list(item.places.iter().map(place))
         )
-    });
+    };
+    // `null` says that nobody looked.
+    let bypassed = found.bypassed.as_ref();
+    let bypassed = bypassed.map_or("null".to_string(), |found| list(found.iter().map(item)));
     format!(
         "{{\"files\":{},\"elements\":{},\"repeated\":{},\"bypassed\":{}}}",
         found.files,
         found.elements,
         list(repeated),
-        list(bypassed)
+        bypassed
     )
 }
 
@@ -224,7 +227,13 @@ pub fn page(
             .push((function.line, function.end_line));
     }
     let places = reuse.repeated.iter().flat_map(|group| &group.places);
-    for place in places.chain(reuse.bypassed.iter().flat_map(|item| &item.places)) {
+    for place in places.chain(
+        reuse
+            .bypassed
+            .iter()
+            .flatten()
+            .flat_map(|item| &item.places),
+    ) {
         wanted
             .entry(&place.file)
             .or_default()

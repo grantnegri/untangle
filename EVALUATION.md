@@ -64,6 +64,7 @@ The 9 are type files that sit beside a script of the same name. The 170 lead to 
 - **110 characters:** a `.js` file whose lines average more counts as minified, as in GitHub's [Linguist](https://github.com/github-linguist/linguist).
 - **60 levels of nested markup:** twice a limit that already changed nothing in these five projects. Without one, a broken file could take minutes or crash the tool.
 - **10 lines for "one short expression":** the author's choice. The ones that readers turned down ran from 5 to 9 lines.
+- **12 lines for "small, with different names":** the author's choice, after readers in a later test turned down many of these: small adapters, providers and constructors that follow one pattern.
 
 ## Copies are not always bad
 

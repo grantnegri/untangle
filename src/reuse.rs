@@ -87,7 +87,8 @@ pub struct Reuse {
     pub files: usize,
     pub elements: usize,
     pub repeated: Vec<Repeated>,
-    pub bypassed: Vec<Bypassed>,
+    /// `None` when nobody asked for it.
+    pub bypassed: Option<Vec<Bypassed>>,
 }
 
 struct Item<'a> {
@@ -101,16 +102,17 @@ struct Item<'a> {
     features: Vec<u32>,
 }
 
-pub fn find(repo: &Repo, alike: f64) -> Reuse {
+/// `by_hand` also looks for elements that skip a component of the project.
+pub fn find(repo: &Repo, alike: f64, by_hand: bool) -> Reuse {
     let files: Vec<&str> = repo
         .with_extension(&["tsx", "jsx", "js"])
         .into_iter()
-        .filter(|file| !is_test(file) && !is_generated(file, ""))
+        .filter(|file| !is_test(file))
         .collect();
     let read = parallel(&files, |file| {
         let text = repo.text(file).unwrap_or_default();
         // Most `.js` files hold no markup, and their text can be large.
-        let trees = if text.contains("</") || text.contains("/>") {
+        let trees = if (text.contains("</") || text.contains("/>")) && !is_generated(file, &text) {
             script::read(&text, true).trees
         } else {
             Vec::new()
@@ -139,7 +141,7 @@ pub fn find(repo: &Repo, alike: f64) -> Reuse {
         files: read.iter().filter(|(trees, _)| !trees.is_empty()).count(),
         elements: items.len(),
         repeated: repeated(&items, names.len(), repo, alike, &place),
-        bypassed: bypassed(&items, &files, repo, &place),
+        bypassed: by_hand.then(|| bypassed(&items, &files, repo, &place)),
     }
 }
 

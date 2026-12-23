@@ -3,7 +3,7 @@
 //! Only uses inside the repository are kept. A use that should land in the repository and does not is counted, so a
 //! map with gaps says so.
 
-use crate::files::{Lines, Repo, folder_of, is_source, is_test, parallel, upwards};
+use crate::files::{Lines, Repo, folder_of, is_product, is_test, parallel, upwards};
 use crate::json::{self, Json};
 use crate::script;
 use std::collections::{BTreeMap, HashMap};
@@ -358,7 +358,7 @@ impl<'a> Project<'a> {
     pub fn leads_to(&self, from: &str, path: &str) -> Option<String> {
         let target = if from.ends_with(".py") {
             self.python_target(from, 0, path, "")
-        } else if self.repo.known.contains(from) && is_source(from) && !from.ends_with(".rs") {
+        } else if self.repo.known.contains(from) && is_product(from) && !from.ends_with(".rs") {
             self.script_target(from, path)
         } else {
             return None;

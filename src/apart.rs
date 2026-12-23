@@ -3,6 +3,7 @@
 //! The rules come from reading a sample of findings by hand (EVALUATION.md): most findings that only looked alike to a
 //! machine fitted one of them.
 
+use crate::body::inside;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// An author's choice: two elements alike are a label in a box, which is too little to share.
@@ -79,17 +80,27 @@ fn without_versions(path: &str) -> String {
 /// 5 to 9 lines, and longer ones hold whole screens and settings.
 const SHORT: usize = 10;
 
-/// Why functions that are not word for word the same may have nothing to share. `bodies` holds each one's lines.
-pub fn by_content(bodies: &[Vec<&str>]) -> Option<&'static str> {
+/// Why functions that are not word for word the same may have nothing to share. `bodies` holds each one's lines of code.
+pub fn by_content(bodies: &[Vec<String>]) -> Option<&'static str> {
     if bodies.iter().all(|body| is_drawing(&body.join("\n"))) {
         return Some("drawings");
     }
-    let small = |body: &Vec<&str>| {
+    let small = |body: &Vec<String>| {
         body.len() <= SHORT
             && tags(&body.join("\n")).count() < MIN_ELEMENTS
             && is_one_expression(body)
     };
     bodies.iter().all(small).then_some("one short expression")
+}
+
+/// The longest function, on average, that is too little to go by when the copies have different names. An author's
+/// choice, after readers turned most of these down: small adapters, providers and constructors that follow one pattern.
+const SMALL: usize = 12;
+
+/// Why functions with these names and lengths may only follow the same pattern.
+pub fn by_name(names: &[Option<String>], lines: usize) -> Option<&'static str> {
+    let same = names.iter().all(|name| *name == names[0]);
+    (!same && lines <= SMALL * names.len()).then_some("small, with different names")
 }
 
 /// The names of the elements a function writes, in order.
@@ -114,7 +125,7 @@ fn is_drawing(text: &str) -> bool {
 }
 
 /// The body is a single call, value or piece of markup, so sharing it would replace one line with another.
-fn is_one_expression(body: &[&str]) -> bool {
+fn is_one_expression(body: &[String]) -> bool {
     const BLOCKS: &[&str] = &["if", "for", "while", "try", "switch", "match", "with", "do"];
     const STARTS: &[&str] = &[
         "const ", "let ", "var ", "return", "throw ", "raise ", "yield ", "await ",
@@ -154,33 +165,17 @@ fn is_one_expression(body: &[&str]) -> bool {
     statements <= 1
 }
 
-/// What stands between a function's own braces, or after its `=>` or `:`.
-fn inside(text: &str) -> Option<&str> {
-    let mut depth = 0_i32;
-    for (at, c) in text.char_indices() {
-        let rest = &text[at + c.len_utf8()..];
-        match c {
-            '(' | '[' => depth += 1,
-            ')' | ']' => depth -= 1,
-            '{' if depth <= 0 => return Some(rest),
-            ':' if depth <= 0 && rest.starts_with('\n') => return Some(rest),
-            '=' if depth <= 0 && rest.starts_with('>') => {
-                let rest = rest[1..].trim_start();
-                return Some(rest.strip_prefix('{').unwrap_or(rest));
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn code(file: &str, text: &str) -> Vec<String> {
+        crate::body::code(file, &text.lines().collect::<Vec<_>>())
+    }
+
     #[test]
     fn one_expression_is_told_from_real_work() {
-        let one = |text: &str| is_one_expression(&text.lines().map(str::trim).collect::<Vec<_>>());
+        let one = |text: &str| is_one_expression(&code("a.ts", text));
         assert!(one("get ready(): boolean {\n  return this.flags.ready\n}"));
         assert!(one(
             "def find(db, id):\n    return db.query(User).filter(\n        User.id == id,\n    ).first()"
@@ -202,12 +197,7 @@ mod tests {
 
     #[test]
     fn only_small_functions_and_real_drawings_are_set_aside() {
-        let reason = |text: &str| {
-            by_content(&[
-                text.lines().map(str::trim).collect(),
-                text.lines().map(str::trim).collect(),
-            ])
-        };
+        let reason = |text: &str| by_content(&[code("a.ts", text), code("a.ts", text)]);
         assert_eq!(
             reason("get ready() {\n  return this.flags.ready;\n}"),
             Some("one short expression")
@@ -235,6 +225,20 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn small_functions_need_a_name_in_common() {
+        let names = |list: &[&str]| -> Vec<Option<String>> {
+            let name = |name: &&str| (!name.is_empty()).then(|| (*name).to_string());
+            list.iter().map(name).collect()
+        };
+        let reason = Some("small, with different names");
+        assert_eq!(by_name(&names(&["a", "a", "b"]), 36), reason);
+        assert_eq!(by_name(&names(&["a", "a", "b"]), 37), None);
+        assert_eq!(by_name(&names(&["a", "a"]), 6), None);
+        // Callbacks have no names to tell apart.
+        assert_eq!(by_name(&names(&["", ""]), 6), None);
     }
 
     #[test]

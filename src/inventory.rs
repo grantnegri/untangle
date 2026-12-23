@@ -4,7 +4,7 @@
 //! Nothing here is compared or judged. Two functions that do the same job with different code look different to every
 //! rule in this tool, so finding them is left to a reader, and this is the list to read.
 
-use crate::files::{Lines, Repo, folder_of, is_generated, is_source, parallel};
+use crate::files::{Lines, Repo, folder_of, is_generated, is_product, parallel};
 use crate::imports::{script_parts, skip_quoted, stem_of};
 use crate::script;
 use std::collections::{HashMap, HashSet};
@@ -49,7 +49,7 @@ pub fn read(repo: &Repo) -> Inventory {
         .iter()
         .map(String::as_str)
         .filter(|file| {
-            is_source(file)
+            is_product(file)
                 && ![".d.ts", ".d.mts", ".d.cts"]
                     .iter()
                     .any(|end| file.ends_with(end))
@@ -86,7 +86,7 @@ pub fn read(repo: &Repo) -> Inventory {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Lang {
+pub enum Lang {
     Script,
     Rust,
     Python,
@@ -126,7 +126,7 @@ fn one_line(text: &str, lang: Lang) -> String {
 }
 
 /// Past one character, or past a whole string or comment that starts here.
-fn past(text: &str, at: usize, lang: Lang) -> usize {
+pub fn past(text: &str, at: usize, lang: Lang) -> usize {
     let rest = &text[at..];
     let first = rest.chars().next().map_or(1, char::len_utf8);
     if lang == Lang::Python {

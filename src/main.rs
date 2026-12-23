@@ -2,6 +2,7 @@
 //! which is gone.
 
 mod apart;
+mod body;
 mod copies;
 mod family;
 mod files;
@@ -43,6 +44,7 @@ Options:
   --repo DIR        The repository, or a folder in it [default: .]
   --skip PATTERN    Leave files out, as `skip` in untangle.txt does; repeatable
   --alike RATIO     components, copies, report: how alike copies must be, above 0 and up to 1 [default: 0.8]
+  --by-hand         components, report: also list plain elements where a component exists. Most are right as they are
   --all             List everything, not only the largest findings
   --json            Print JSON
   --out FILE        report: where to write the page [default: untangle.html in the system's temporary folder]
@@ -64,6 +66,7 @@ struct Options {
     skip: Vec<String>,
     alike: Option<f64>,
     all: bool,
+    by_hand: bool,
     json: bool,
     out: Option<PathBuf>,
     jscpd: Option<String>,
@@ -95,6 +98,7 @@ fn read_options(mut arguments: impl Iterator<Item = String>) -> Result<Options, 
                 options.alike = Some(ratio.ok_or("--alike needs a number above 0 and up to 1")?);
             }
             "--all" => options.all = true,
+            "--by-hand" => options.by_hand = true,
             "--json" => options.json = true,
             "--out" => options.out = Some(PathBuf::from(value()?)),
             "--jscpd" => options.jscpd = Some(value()?),
@@ -120,6 +124,7 @@ fn read_options(mut arguments: impl Iterator<Item = String>) -> Result<Options, 
             "--alike",
             &["components", "copies", "report"],
         ),
+        (options.by_hand, "--by-hand", &["components", "report"]),
         (options.jscpd.is_some(), "--jscpd", &["copies", "report"]),
         (options.inside.is_some(), "--in", &["layers"]),
         (options.check, "--check", &["layers"]),
@@ -183,7 +188,7 @@ fn run(options: &Options) -> Result<bool, String> {
     let mut passed = true;
     match options.command.as_str() {
         "components" => {
-            let found = reuse::find(&repo, alike);
+            let found = reuse::find(&repo, alike, options.by_hand);
             if options.json {
                 text.out = report::components(&found);
             } else {
@@ -261,7 +266,7 @@ fn run_report(repo: &Repo, options: &Options, alike: f64, text: &mut Text) -> Re
     let project = Project::read(repo);
     let (copies, components, uses, names) = std::thread::scope(|scope| {
         let copies = scope.spawn(|| copies::find(repo, options.jscpd.as_deref(), alike));
-        let components = scope.spawn(|| reuse::find(repo, alike));
+        let components = scope.spawn(|| reuse::find(repo, alike, options.by_hand));
         let names = scope.spawn(|| names::find(repo, &options.docs));
         let uses = project.uses();
         let done = "a check panicked";

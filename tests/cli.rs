@@ -95,7 +95,12 @@ fn a_plain_element_is_reported_only_where_its_package_uses_the_component() {
             "export const Site = () => <button>Go</button>\n",
         ),
     ]);
-    let (status, text) = repo.run(&["components"]);
+    // Most of these are right as they are, so they have to be asked for.
+    let (_, text) = repo.run(&["components"]);
+    assert!(!text.contains("by hand"), "{text}");
+    let (_, json) = repo.run(&["components", "--json"]);
+    assert!(json.contains("\"bypassed\":null"), "{json}");
+    let (status, text) = repo.run(&["components", "--by-hand"]);
     assert_eq!(status, 0);
     assert!(
         text.contains("Button is used 2 times in 2 files; <button> is written by hand 1 time"),
@@ -121,7 +126,7 @@ fn small_components_that_share_a_name_are_not_one_component() {
         ("src/a.tsx", &local("A")),
         ("src/b.tsx", &local("B")),
     ]);
-    let (_, text) = repo.run(&["components"]);
+    let (_, text) = repo.run(&["components", "--by-hand"]);
     assert!(text.contains("0 elements written by hand"), "{text}");
 }
 
@@ -391,7 +396,41 @@ fn jscpd_that_finds(repo: &Repo, families: &[&[&str]]) -> (Repo, String) {
     (tools, jscpd)
 }
 
-const TOTAL: &str = "export function total(x) {\n  return x\n}\n";
+const TOTAL: &str = "export function total(x) {\n  return x * 2\n}\n";
+
+#[cfg(unix)]
+#[test]
+fn small_functions_with_other_names_come_last_and_empty_ones_not_at_all() {
+    let work = |name: &str| format!("def {name}(a):\n    b = a + 1\n    return b * 2\n");
+    let hook = "def run(self, a):\n    \"\"\"Runs.\"\"\"\n    pass\n";
+    let (a, b) = (work("one"), work("two"));
+    let repo = Repo::new(&[
+        ("a.py", &a),
+        ("b.py", &b),
+        ("c.py", &b),
+        ("d.py", &work("same")),
+        ("e.py", &work("same").replace("+ 1", "+ 3")),
+        ("f.py", hook),
+        ("g.py", hook),
+    ]);
+    let (_tools, jscpd) = jscpd_that_finds(
+        &repo,
+        &[
+            &["a.py", "b.py", "c.py"],
+            &["d.py", "e.py"],
+            &["f.py", "g.py"],
+        ],
+    );
+    let (_, text) = repo.run(&["copies", "--jscpd", &jscpd]);
+    let same = text.find("same × 2").expect(&text);
+    let other = text
+        .find("two, one × 3, same shape, often fine: small, with different names")
+        .expect(&text);
+    assert!(same < other && !text.contains("f.py"), "{text}");
+    let (_, json) = repo.run(&["copies", "--json", "--jscpd", &jscpd]);
+    let at = |name: &str| json.find(&format!("\"name\":\"{name}\"")).expect(&json);
+    assert!(at("same") < at("two, one"), "{json}");
+}
 
 #[cfg(unix)]
 #[test]
@@ -455,11 +494,11 @@ fn a_file_that_runs_without_an_import_is_not_marked() {
         ("app/src/routes/about.ts", TOTAL),
         (
             "app/tools/run.ts",
-            "#!/usr/bin/env node\nexport function total(x) {\n  return x }\n",
+            "#!/usr/bin/env node\nexport function total(x) {\n  return x * 2 }\n",
         ),
         (
             "app/tools/by_hand.ts",
-            "function total(x) {\n  return x\n}\ntotal(1)\n",
+            "function total(x) {\n  return x * 2\n}\ntotal(1)\n",
         ),
         ("app/tools/explained.ts", TOTAL),
         ("starter/src/card.ts", TOTAL),

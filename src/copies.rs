@@ -4,6 +4,7 @@
 //! into families, and says how alike and how far apart the members are.
 
 use crate::apart;
+use crate::body;
 use crate::family::{families, spread};
 use crate::files::{Repo, is_generated, is_test};
 use crate::json::quote;
@@ -252,6 +253,29 @@ fn group(repo: &Repo, pairs: &[Pair]) -> Vec<Copies> {
     pairs.retain(|(a, b, _)| {
         !generated.contains(a.file.as_str()) && !generated.contains(b.file.as_str())
     });
+    let lines = |function: &Function| -> Vec<&str> {
+        texts[function.file.as_str()]
+            .lines()
+            .skip(function.line - 1)
+            .take(function.lines())
+            .map(str::trim)
+            .collect()
+    };
+    let code: HashMap<&Function, Vec<String>> = pairs
+        .iter()
+        .flat_map(|(a, b, _)| [a, b])
+        .map(|function| {
+            let lines = lines(function);
+            (function, body::code(&function.file, &lines))
+        })
+        .collect();
+    // They would also tie families together that have nothing to do with each other.
+    let empty: HashSet<&Function> = code
+        .iter()
+        .filter(|(_, code)| body::does_nothing(code))
+        .map(|(function, _)| *function)
+        .collect();
+    pairs.retain(|(a, b, _)| !empty.contains(a) && !empty.contains(b));
     let functions: Vec<&Function> = pairs
         .iter()
         .flat_map(|(a, b, _)| [a, b])
@@ -263,14 +287,6 @@ fn group(repo: &Repo, pairs: &[Pair]) -> Vec<Copies> {
         .enumerate()
         .map(|(at, f)| (*f, at))
         .collect();
-    let lines = |function: &Function| -> Vec<&str> {
-        texts[function.file.as_str()]
-            .lines()
-            .skip(function.line - 1)
-            .take(function.lines())
-            .map(str::trim)
-            .collect()
-    };
     let mut found: Vec<Copies> = families(
         pairs
             .iter()
@@ -295,19 +311,31 @@ fn group(repo: &Repo, pairs: &[Pair]) -> Vec<Copies> {
         let total: usize = places.iter().map(Function::lines).sum();
         let longest = places.iter().map(Function::lines).max().unwrap_or(0);
         let files: Vec<&str> = places.iter().map(|place| place.file.as_str()).collect();
-        Copies {
-            name: family_name(places.iter().zip(&bodies).map(|(place, body)| {
+        let names: Vec<Option<String>> = places
+            .iter()
+            .zip(&bodies)
+            .map(|(place, body)| {
                 let lines: Vec<&str> = texts[place.file.as_str()]
                     .lines()
                     .take(place.line)
                     .collect();
-                wrapped_name(&lines).unwrap_or_else(|| name(body))
-            })),
+                wrapped_name(&lines).or_else(|| name(body))
+            })
+            .collect();
+        Copies {
             apart: apart::by_place(&files, &repo.known).or_else(|| {
-                (kind != Kind::Identical)
-                    .then(|| apart::by_content(&bodies))
-                    .flatten()
+                // The same text is a copy, however short it is.
+                let edited = kind != Kind::Identical;
+                let code = |place| code[place].clone();
+                let by_content = || apart::by_content(&places.iter().map(code).collect::<Vec<_>>());
+                let by_name = || apart::by_name(&names, total);
+                edited.then(|| by_content().or_else(by_name)).flatten()
             }),
+            name: family_name(
+                names
+                    .into_iter()
+                    .map(|name| name.unwrap_or_else(|| "(unnamed)".to_string())),
+            ),
             kind,
             least: family.least,
             removable: total - longest,
@@ -317,8 +345,9 @@ fn group(repo: &Repo, pairs: &[Pair]) -> Vec<Copies> {
     })
     .collect();
     found.sort_by(|a, b| {
-        b.removable
-            .cmp(&a.removable)
+        // What is worth reading, then what is often fine as it is.
+        (a.apart.is_some().cmp(&b.apart.is_some()))
+            .then_with(|| b.removable.cmp(&a.removable))
             .then_with(|| a.places.cmp(&b.places))
     });
     found
@@ -380,8 +409,8 @@ fn wrapped_name(lines: &[&str]) -> Option<String> {
     None
 }
 
-/// A function's name from its first lines, in any of the languages jscpd compares.
-fn name(body: &[&str]) -> String {
+/// A function's name from its first lines, in any of the languages jscpd compares. `None` when it has none, as a callback.
+fn name(body: &[&str]) -> Option<String> {
     const KEYWORDS: &[&str] = &[
         "function",
         "fn",
@@ -417,33 +446,79 @@ fn name(body: &[&str]) -> String {
         "new",
         "super",
         "in",
+        "template",
+        "decltype",
+        "noexcept",
     ];
-    let head = body.iter().take(4).copied().collect::<Vec<_>>().join(" ");
+    let full = body.iter().take(20).copied().collect::<Vec<_>>().join(" ");
     let is_word = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$' | '#');
     let mut previous = "";
-    let mut word_start = None;
-    for (at, c) in head.char_indices().chain([(head.len(), ' ')]) {
+    let mut at = 0;
+    while let Some(c) = full[at..].chars().next() {
+        let rest = &full[at..];
         if is_word(c) {
-            word_start.get_or_insert(at);
-            continue;
+            let end = rest.find(|c| !is_word(c)).unwrap_or(rest.len());
+            let word = &rest[..end];
+            // `fn name`, `def name` and `function name` say so, whatever the word: `fn new`, `def override`.
+            // Otherwise it is the word before the first `(`, `=` or `:`.
+            let said = matches!(previous, "function" | "fn" | "def" | "fun");
+            let declared = matches!(previous, "const" | "let" | "var");
+            let mut after = rest[end..].trim_start();
+            if after.starts_with('<') {
+                // `parse<T>(`, but not the type in `object_ptr<T> make(`.
+                after = after[brackets(after)..].trim_start();
+            }
+            if after.starts_with('[') && previous == "func" {
+                // Go's `clone[T any](`.
+                after = after[brackets(after)..].trim_start();
+            }
+            let called = after.starts_with(['(', '=', ':']) && !after.starts_with("::");
+            // `get(key)` is a method, and `get size()` is not one called `get`.
+            let method = matches!(word, "get" | "set") || previous == "func";
+            let named = !KEYWORDS.contains(&word) || method && after.starts_with('(');
+            if said || named && (declared || called) {
+                return Some(word.to_string());
+            }
+            previous = word;
+            at += end;
+        } else if c == '{' || rest.starts_with("=>") {
+            return None;
+        } else if matches!(c, '(' | '[' | '<') {
+            // Parameters, a receiver, types or an attribute. The name stands outside.
+            at += brackets(rest);
+            // `function (a): B` has no name. In Go the receiver comes first: `func (s *S) name(`.
+            if previous != "func" {
+                previous = "";
+            }
+        } else if c == '@' {
+            let path = |c: char| !is_word(c) && c != '.';
+            at += 1 + rest[1..].find(path).unwrap_or(rest.len() - 1);
+        } else {
+            at += c.len_utf8();
         }
-        let Some(start) = word_start.take() else {
-            continue;
-        };
-        let word = &head[start..at];
-        let after = head[at..].trim_start();
-        // `fn name`, `def name` and `function name` say so. Otherwise it is the word before the first `(`, `=` or `:`.
-        let declared = matches!(
-            previous,
-            "function" | "fn" | "def" | "fun" | "const" | "let" | "var"
-        );
-        let called = after.starts_with(['(', '=', ':', '<']) && !after.starts_with("::");
-        if !KEYWORDS.contains(&word) && (declared || called) {
-            return word.to_string();
-        }
-        previous = word;
     }
-    "(unnamed)".to_string()
+    None
+}
+
+/// The length of the bracketed part that `text` starts with, or all of it when that never closes.
+fn brackets(text: &str) -> usize {
+    let angles = text.starts_with('<');
+    let mut depth = 0_usize;
+    let mut before = ' ';
+    for (at, c) in text.char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            '<' if angles => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            '>' if angles && !matches!(before, '-' | '=') => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 {
+            return at + c.len_utf8();
+        }
+        before = c;
+    }
+    text.len()
 }
 
 #[cfg(test)]
@@ -535,9 +610,39 @@ mod tests {
             ("async def fetch_all(session):", "fetch_all"),
             ("func (s *Server) Close() error {", "Close"),
             ("static int read_all(FILE *f) {", "read_all"),
-            ("(event) => {", "(unnamed)"),
+            ("object_ptr<W> S::make(int a) {", "make"),
+            ("static std::map<int, std::vector<T>> read(File &f)", "read"),
+            (
+                "template <typename T, int N = 2> auto T::size() -> int {",
+                "size",
+            ),
+            ("std::string join(", "join"),
+            ("pub(super) const fn new() -> Self {", "new"),
+            ("fn default() -> Self {", "default"),
+            ("def override(self, *, a: B = c):", "override"),
+            ("async def get(self, uri: str) -> bytes:", "get"),
+            ("public func get(name: String) throws -> VM {", "get"),
+            ("get size() {", "size"),
+            ("func clonePtr[T any](value *T) *T {", "clonePtr"),
+            ("func (s *Store[T]) set(a T) error {", "set"),
+            ("def total", "total"),
+            ("public Map<String, List<A>> byName(Key key) {", "byName"),
+            ("private async Task<Result<A>> Load<B>(B b) {", "Load"),
+            ("@app.post(\"/a\", b=c(1)) async def save(a):", "save"),
         ] {
-            assert_eq!(name(&[line]), expected, "{line}");
+            assert_eq!(name(&[line]).as_deref(), Some(expected), "{line}");
+        }
+        for line in [
+            "(event) => {",
+            "(event: Event) => { const a = go() }",
+            "async ({ a, b = 1 }) => {",
+            "<T,>(a: T) => a",
+            "function (a): B {",
+            "func(a int) error {",
+            "if (a) {",
+            "f<",
+        ] {
+            assert_eq!(name(&[line]), None, "{line}");
         }
     }
 }

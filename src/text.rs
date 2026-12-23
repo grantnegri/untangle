@@ -103,21 +103,27 @@ impl Text {
     pub fn components_line(&mut self, found: &Reuse) {
         let real = || found.repeated.iter().filter(|group| group.apart.is_none());
         let places: usize = real().map(|group| group.places.len()).sum();
-        let by_hand: usize = found.bypassed.iter().map(|item| item.places.len()).sum();
+        let by_hand = found.bypassed.as_ref().map_or(String::new(), |found| {
+            let places = found.iter().map(|item| item.places.len()).sum();
+            format!(
+                "; {} written by hand where a component exists",
+                plural(places, "element")
+            )
+        });
         self.line(&format!(
-            "Components: {} of markup in {}; {} written by hand where a component exists",
+            "Components: {} of markup in {}{by_hand}",
             plural(real().count(), "repeated piece"),
             plural(places, "place"),
-            plural(by_hand, "element"),
         ));
     }
 
     pub fn components(&mut self, found: &Reuse) {
         self.components_line(found);
-        if !found.bypassed.is_empty() {
+        let bypassed = found.bypassed.as_deref().unwrap_or_default();
+        if !bypassed.is_empty() {
             self.heading("Written by hand, though a component exists");
         }
-        self.list(&found.bypassed, |page, item| {
+        self.list(bypassed, |page, item| {
             page.line(&format!(
                 "  {} is used {} in {}; {} is written by hand {}",
                 item.component,

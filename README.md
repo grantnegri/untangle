@@ -4,7 +4,7 @@
 
 **Finds what your codebase wrote twice.**
 
-It lists components rebuilt by hand and functions that were copied and then drifted apart. This is hard to see from inside a codebase. Nobody opens two settings screens side by side to notice they are the same screen, and a fix made in one copy of a function says nothing about the other.
+It lists markup that was written again and functions that were copied and then drifted apart. This is hard to see from inside a codebase. Nobody opens two settings screens side by side to notice they are the same screen, and a fix made in one copy of a function says nothing about the other.
 
 [Website](https://untangle.pennant.run) · [Example Report](https://untangle.pennant.run/example) · [Evaluation](EVALUATION.md) · [jit-doc-tree, Its Companion](https://github.com/grantnegri/jit-doc-tree)
 
@@ -51,14 +51,10 @@ This writes one HTML page and prints where it is. It changes nothing in your rep
 
 The examples below are parts of its real output on a small shop project.
 
-### Components Nobody Reused
+### Markup Written Again
 
 ```text
 $ untangle components
-Written by hand, though a component exists
-  Button is used 2 times in 2 files; <button> is written by hand 1 time
-      src/screens/Cart.tsx:5  Cart
-
 The same markup in several places
   6 elements × 2, the same structure  <section>
       src/screens/EmailSettings.tsx:4  EmailSettings (all of it)
@@ -66,6 +62,8 @@ The same markup in several places
 ```
 
 It reads TSX and JSX and compares tags, attributes, class names and nesting. The words on the screen don't count, so two screens match even when they say different things.
+
+`--by-hand` also lists plain elements, such as a `<button>`, where the project has a component for them. It is off by default because most of those are right as they are.
 
 ### Functions Written More Than Once
 
@@ -166,12 +164,13 @@ Every finding is a suggestion to read, not a fault. Independent AI readers judge
 | Copied functions | 40 | 20 | 14 | 6 |
 | Written by hand, though a component exists | 42 | 17 | 9 | 16 |
 
-The last list is the weakest, because a clickable card or a custom control is often right as a plain `<button>`. [How this was measured](EVALUATION.md).
+The last list is only shown with `--by-hand`, because a clickable card or a custom control is often right as a plain `<button>`. These samples were read before the rules for small functions, empty bodies, tests and generated files were tightened. [How this was measured](EVALUATION.md).
 
 What it leaves out or can't see:
 
-- Tests, generated files and minified `.js` files are not compared.
-- Copies that are usually fine are listed apart and marked "often fine": one short expression, a drawing, versions of one file, and templates that each stand alone.
+- Tests and their helpers, generated files and minified `.js` files are not compared.
+- Functions that are empty, return a fixed value or only pass their parameters on are not listed as copies.
+- Copies that are usually fine are listed apart and marked "often fine": small functions with different names (12 lines or fewer on average), one short expression, a drawing, versions of one file, and templates that each stand alone.
 - Two functions that do the same job in different ways are not found by `copies`. The skill has your agent look for them in the inventory.
 - One changed line weighs a lot in a short function, and can push it below the default. `--alike 0.7` looks lower and finds more, with more noise.
 - A copy in a file that only another unused file imports is not marked. Nor is one in a file whose other functions are used.

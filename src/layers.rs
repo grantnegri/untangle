@@ -4,7 +4,7 @@
 //! wrong, because any graph without a loop has some order that fits. Stated layers in `untangle.txt` say which order was
 //! meant, and are checked file by file, whatever the map shows.
 
-use crate::files::{Allowed, Layer, Repo, Settings, folder_of, holds, is_source, upwards};
+use crate::files::{Allowed, Layer, Repo, Settings, folder_of, holds, is_product, upwards};
 use crate::imports::{Package, Use, Uses};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
@@ -65,7 +65,7 @@ pub fn maps(repo: &Repo, packages: &[Package], uses: &Uses) -> Vec<Map> {
     }
     let module = module(repo);
     let mut code: BTreeMap<String, Vec<&str>> = BTreeMap::new();
-    for file in repo.files.iter().filter(|file| is_source(file)) {
+    for file in repo.files.iter().filter(|file| is_product(file)) {
         code.entry(package_of(file).unwrap_or_default())
             .or_default()
             .push(file);
@@ -182,7 +182,7 @@ fn map(
     unit_of: &dyn Fn(&str) -> Option<String>,
 ) -> Map {
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-    for file in files.iter().filter(|file| is_source(file)) {
+    for file in files.iter().filter(|file| is_product(file)) {
         if let Some(unit) = unit_of(file) {
             *counts.entry(unit).or_default() += 1;
         }
