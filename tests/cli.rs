@@ -978,7 +978,7 @@ fn a_reader_that_stops_early_is_not_an_error() {
 }
 
 #[test]
-fn the_inventory_lists_what_other_files_can_use() {
+fn the_inventory_lists_functions_and_says_which_are_exported() {
     let repo = Repo::new(&[
         (
             "src/money.ts",
@@ -1002,17 +1002,18 @@ fn the_inventory_lists_what_other_files_can_use() {
     assert_eq!(
         json,
         r#"{"files":4,"functions":[
-{"name":"clean","kind":"function","signature":"clean(a, b=1)","file":"jobs/clean.py","line":1,"doc":"Cleans."},
-{"name":"Card","kind":"component","signature":"Card({ a }: Props)","file":"src/Card.tsx","line":1,"doc":null},
-{"name":"hi","kind":"function","signature":"hi()","file":"src/lib.rs","line":2,"doc":"Says \"hi\"."},
-{"name":"withTax","kind":"function","signature":"withTax(net: number): number","file":"src/money.ts","line":5,"doc":"Adds the tax.\nRounds up."}
+{"name":"clean","kind":"function","exported":true,"signature":"clean(a, b=1)","file":"jobs/clean.py","line":1,"endLine":2,"doc":"Cleans."},
+{"name":"Card","kind":"component","exported":true,"signature":"Card({ a }: Props)","file":"src/Card.tsx","line":1,"endLine":1,"doc":null},
+{"name":"hi","kind":"function","exported":true,"signature":"hi()","file":"src/lib.rs","line":2,"endLine":2,"doc":"Says \"hi\"."},
+{"name":"withTax","kind":"function","exported":true,"signature":"withTax(net: number): number","file":"src/money.ts","line":5,"endLine":7,"doc":"Adds the tax.\nRounds up."},
+{"name":"own","kind":"function","exported":false,"signature":"own()","file":"src/money.ts","line":8,"endLine":8,"doc":null}
 ]}
 "#
     );
     let (_, text) = repo.run(&["inventory"]);
     assert!(
-        text.contains("3 functions and 1 component for other files to use, in 4 files")
-            && text.contains("src/money.ts\n  5  withTax(net: number): number  # Adds the tax.\n"),
+        text.contains("4 functions and 1 component in 4 files. Other files can use those marked `export`, 4 of them")
+            && text.contains("src/money.ts\n  5-7  export withTax(net: number): number  # Adds the tax.\n  8-8  own()\n"),
         "{text}"
     );
 }

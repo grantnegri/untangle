@@ -48,8 +48,8 @@ The scanner is small and has no parser library behind it, so it was compared wit
 | --- | --- | --- |
 | JSX trees | TypeScript's parser | 37,205 of 37,206 the same |
 | Which file an import leads to | TypeScript's resolver, public projects | 88,573 the same, 9 different, 170 not found |
-| Exported functions in the inventory | TypeScript's parser, dyad and paseo | all 12,640 found, 12,572 signatures compared and the same |
-| Python functions in the inventory | Python's `ast` module, a sample of its standard library | all 883 found |
+| Functions in the inventory | TypeScript's parser, dyad and paseo | all 27,050 found, with the same first and last line; 12,572 signatures of exported ones compared and the same |
+| Python functions in the inventory | Python's `ast` module, a sample of its standard library and DeepTutor | all 8,460 found, with the same first and last line |
 | Python imports | Python's `ast` module | 5,571 of 5,572 the same |
 | Links between Rust crates | `Cargo.toml` | all 28 declared there |
 

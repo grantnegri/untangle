@@ -1,4 +1,5 @@
-//! Every function and component that other files can use, as it is written: name, signature, place and doc comment.
+//! Every function and component at the top of a file, as it is written: name, signature, place and doc comment, and
+//! whether other files can use it. One that they cannot is often why the same thing was written again.
 //!
 //! Nothing here is compared or judged. Two functions that do the same job with different code look different to every
 //! rule in this tool, so finding them is left to a reader, and this is the list to read.
@@ -12,28 +13,33 @@ use std::collections::{HashMap, HashSet};
 pub struct Entry {
     pub name: String,
     pub component: bool,
+    /// Other files can use it.
+    pub exported: bool,
     /// From the name to where the body starts, on one line.
     pub signature: String,
     pub file: String,
     pub line: usize,
+    pub end_line: usize,
     pub doc: Option<String>,
 }
 
 #[derive(Debug, Default)]
 pub struct Inventory {
-    /// Files read, with or without anything in them for others.
+    /// Files read, with or without a function in them.
     pub files: usize,
     /// By file and line.
     pub entries: Vec<Entry>,
 }
 
-/// What a language's reader finds. `at` is where the statement starts.
+/// What a language's reader finds. `at` is where the statement starts, and `end` is behind its last character.
 #[derive(Debug, PartialEq, Eq)]
 struct Found {
     name: String,
     component: bool,
+    exported: bool,
     signature: String,
     at: usize,
+    end: usize,
     doc: Option<String>,
 }
 
@@ -63,9 +69,11 @@ pub fn read(repo: &Repo) -> Inventory {
         let entries = found.into_iter().map(|found| Entry {
             name: found.name,
             component: found.component,
+            exported: found.exported,
             signature: found.signature,
             file: (*file).to_string(),
             line: lines.at(found.at),
+            end_line: lines.at(found.end.max(found.at + 1) - 1),
             doc: found.doc,
         });
         Some(entries.collect::<Vec<_>>())
@@ -460,6 +468,12 @@ struct Declared {
     signature: Option<String>,
     draws: bool,
     at: usize,
+    /// Where the signature ends.
+    head: usize,
+    /// It ends with the `}` of its body, whatever comes after.
+    braced: bool,
+    /// Behind the last version of it, when it has several signatures.
+    end: usize,
 }
 
 /// `function f(…)`, `class C`, or `const f = …`, with `at` on the first word.
@@ -485,6 +499,9 @@ fn declaration(text: &str, start: usize, at: usize) -> Option<Declared> {
             signature: Some(signature),
             draws: false,
             at: start,
+            head: end,
+            braced: true,
+            end,
         });
     }
     let class = after(text, at, "abstract").unwrap_or(at);
@@ -500,6 +517,9 @@ fn declaration(text: &str, start: usize, at: usize) -> Option<Declared> {
             signature,
             draws,
             at: start,
+            head: end + head.len(),
+            braced: true,
+            end,
         });
     }
     let next = ["const", "let", "var"]
@@ -551,6 +571,9 @@ fn declaration(text: &str, start: usize, at: usize) -> Option<Declared> {
         signature,
         draws: typed || found.is_some_and(|(_, draws)| draws),
         at: start,
+        head: found.map_or(equals, |(end, _)| end),
+        braced: false,
+        end: equals,
     })
 }
 
@@ -608,7 +631,9 @@ fn scripts(file: &str, text: &str) -> Vec<Found> {
             signature: props.map_or(name.clone(), |props| format!("{name}: {props}")),
             name,
             component: true,
+            exported: true,
             at: 0,
+            end: text.trim_end().len(),
             doc: None,
         });
     }
@@ -617,10 +642,11 @@ fn scripts(file: &str, text: &str) -> Vec<Found> {
         .any(|end| file.ends_with(end));
     for (offset, part) in script_parts(file, text) {
         found.extend(
-            script_exports(part, jsx && !single, &own_name)
+            script_functions(part, jsx && !single, &own_name)
                 .into_iter()
                 .map(|mut found| {
                     found.at += offset;
+                    found.end += offset;
                     found
                 }),
         );
@@ -628,7 +654,7 @@ fn scripts(file: &str, text: &str) -> Vec<Found> {
     found
 }
 
-fn script_exports(text: &str, jsx: bool, own_name: &dyn Fn() -> String) -> Vec<Found> {
+fn script_functions(text: &str, jsx: bool, own_name: &dyn Fn() -> String) -> Vec<Found> {
     let read = script::read(text, jsx);
     let mut starts = read.starts;
     starts.sort_unstable();
@@ -636,21 +662,37 @@ fn script_exports(text: &str, jsx: bool, own_name: &dyn Fn() -> String) -> Vec<F
     let drawn: Vec<usize> = read.trees.iter().map(|tree| tree.root.start).collect();
     // `export const a` is noted at both words. The second belongs to the statement the first one starts.
     let mut statements: Vec<usize> = Vec::new();
-    for &start in &starts {
-        let inside = statements.last().is_some_and(|&last: &usize| {
-            let between = text[last..start].trim();
-            let prefix = |word: &str| {
-                matches!(
-                    word,
-                    "export" | "default" | "declare" | "abstract" | "async"
-                )
-            };
-            !between.is_empty() && between.split_whitespace().all(prefix)
-        });
+    for &(start, before) in &starts {
+        // `const f = async function g() {}` declares `f`.
+        let head = text[..before].trim_end();
+        let head = head.strip_suffix("async").unwrap_or(head).trim_end();
+        let value = head.ends_with(['=', '(', ',', '?', ':', '&', '|']) || head.ends_with("=>");
+        let inside = value
+            || statements.last().is_some_and(|&last: &usize| {
+                let between = text[last..start].trim();
+                let prefix = |word: &str| {
+                    matches!(
+                        word,
+                        "export" | "default" | "declare" | "abstract" | "async"
+                    )
+                };
+                !between.is_empty() && between.split_whitespace().all(prefix)
+            });
         if !inside {
             statements.push(start);
         }
     }
+    let ends_at = |found: &Declared| {
+        let from = found.head;
+        // Both lists are in order.
+        let first = |ends: &[usize], from: usize| {
+            ends.get(ends.partition_point(|end| *end < from)).copied()
+        };
+        let statement = first(&read.ends, from).unwrap_or(from);
+        first(&read.closes, from + 1)
+            .filter(|end| found.braced && *end <= statement)
+            .unwrap_or(statement)
+    };
     let mut declared: HashMap<String, Declared> = HashMap::new();
     // The name inside, the name outside, and the statement.
     let mut exported: Vec<(String, String)> = Vec::new();
@@ -705,6 +747,9 @@ fn script_exports(text: &str, jsx: bool, own_name: &dyn Fn() -> String) -> Vec<F
                         signature: Some(signature),
                         draws,
                         at: start,
+                        head: end,
+                        braced: false,
+                        end,
                     },
                 );
             } else {
@@ -736,7 +781,10 @@ fn script_exports(text: &str, jsx: bool, own_name: &dyn Fn() -> String) -> Vec<F
                 exported.push((found.name.clone(), found.name.clone()));
             }
             // Overloads come before the function they describe, with the doc comment on the first.
-            declared.entry(found.name.clone()).or_insert(found);
+            found.end = ends_at(&found);
+            let end = found.end;
+            let first = declared.entry(found.name.clone()).or_insert(found);
+            first.end = first.end.max(end);
         } else if outside == Some(true) {
             let name = own_name();
             if let Some((end, draws)) = value(text, &name, at) {
@@ -757,6 +805,9 @@ fn script_exports(text: &str, jsx: bool, own_name: &dyn Fn() -> String) -> Vec<F
                             name,
                             draws,
                             at: start,
+                            head: end,
+                            braced: false,
+                            end,
                         },
                     );
                 }
@@ -768,7 +819,13 @@ fn script_exports(text: &str, jsx: bool, own_name: &dyn Fn() -> String) -> Vec<F
     }
     let mut listed = HashSet::new();
     let mut found = Vec::new();
-    for (inside, name) in exported {
+    let mut others: Vec<String> = declared.keys().cloned().collect();
+    others.sort_unstable();
+    let others = others.into_iter().map(|name| (name.clone(), name, false));
+    let exported = exported
+        .into_iter()
+        .map(|(inside, name)| (inside, name, true));
+    for (inside, name, exported) in exported.chain(others) {
         let Some(known) = declared.get(&inside) else {
             continue;
         };
@@ -792,22 +849,27 @@ fn script_exports(text: &str, jsx: bool, own_name: &dyn Fn() -> String) -> Vec<F
         let name = if name == "default" { inside } else { name };
         found.push(Found {
             component: draws && name.starts_with(char::is_uppercase),
+            exported,
             name,
             signature,
             at: known.at,
+            end: ends_at(known).max(known.end),
             doc: comment_above(text, known.at),
         });
     }
     found
 }
 
-/// `pub fn` at the top of a file or of a `mod name { … }` in it, `pub(crate)` too. Methods belong to their type.
+/// `fn` at the top of a file or of a `mod name { … }` in it. `pub` and `pub(crate)` ones are for other files. Methods
+/// belong to their type, and tests are left out.
 fn rust(text: &str) -> Vec<Found> {
     let mut found = Vec::new();
     let mut at = 0;
-    // For each open brace, whether it is a module's.
-    let mut open: Vec<bool> = Vec::new();
+    // For each open brace, whether it is a module's, and the function whose body it opens.
+    let mut open: Vec<(bool, Option<usize>)> = Vec::new();
     let mut module = false;
+    let mut body = None;
+    let mut test = false;
     // Where the item being read starts.
     let mut item = None;
     let mut public = false;
@@ -817,7 +879,7 @@ fn rust(text: &str) -> Vec<Found> {
             continue;
         }
         let first = text[at..].chars().next().expect("not at the end");
-        let top = open.iter().all(|module| *module);
+        let top = open.iter().all(|(module, _)| *module);
         if is_name(first) {
             let (name, end) = word(text, at);
             at = end;
@@ -836,8 +898,11 @@ fn rust(text: &str) -> Vec<Found> {
                     }
                 }
                 "mod" => module = true,
-                "async" | "const" | "unsafe" | "extern" => {}
+                "async" | "const" | "unsafe" | "extern" => {
+                    item.get_or_insert(end - name.len());
+                }
                 "fn" => {
+                    let item = item.unwrap_or(end - name.len());
                     let start = blank(text, end);
                     let (name, mut end) = word(text, start);
                     while end < text.len() && !text[end..].starts_with(['{', ';']) {
@@ -847,16 +912,19 @@ fn rust(text: &str) -> Vec<Found> {
                             past(text, end, Lang::Rust)
                         };
                     }
-                    if let Some(item) = item.filter(|_| public) {
+                    if !test && !name.is_empty() {
+                        body = Some(found.len());
                         found.push(Found {
                             name: name.to_string(),
                             component: false,
+                            exported: public,
                             signature: one_line(&text[start..end], Lang::Rust),
                             at: item,
+                            end,
                             doc: rust_doc(text, item),
                         });
                     }
-                    (item, public, module) = (None, false, false);
+                    (public, module, test) = (false, false, false);
                     at = end;
                 }
                 _ if module => {}
@@ -866,18 +934,40 @@ fn rust(text: &str) -> Vec<Found> {
         }
         match first {
             '{' => {
-                open.push(std::mem::take(&mut module));
-                public = false;
+                open.push((std::mem::take(&mut module) && !test, body.take()));
+                (item, public, test) = (None, false, false);
             }
             '}' => {
-                open.pop();
+                if let Some((_, Some(function))) = open.pop() {
+                    found[function].end = at + 1;
+                }
             }
-            ';' => (module, public) = (false, false),
+            ';' => {
+                (item, module, public, test) = (None, false, false, false);
+                body = None;
+            }
+            '#' if top && text[at + 1..].starts_with('[') => {
+                let end = closed(text, at + 1, Lang::Rust).unwrap_or(text.len());
+                test |= is_test_mark(&one_line(&text[at + 1..end], Lang::Rust));
+                at = end;
+                continue;
+            }
             _ => {}
         }
         at += first.len_utf8();
     }
     found
+}
+
+/// `#[test]`, `#[tokio::test]`, `#[cfg(test)]`: compiled for tests only.
+fn is_test_mark(attribute: &str) -> bool {
+    let inside = attribute.trim_matches(['[', ']']);
+    let name = inside.split('(').next().unwrap_or(inside).trim();
+    matches!(name, "test" | "rstest" | "bench")
+        || name.ends_with("::test")
+        || ["cfg(test)", "cfg(all(test,"]
+            .iter()
+            .any(|start| inside.starts_with(start))
 }
 
 /// The `///` lines or `/** … */` above, past the attributes between.
@@ -895,15 +985,25 @@ fn rust_doc(text: &str, at: usize) -> Option<String> {
     (last.starts_with("///") || last.ends_with("*/")).then(|| comment_above(above, above.len()))?
 }
 
-/// `def` at the top of a module. `__all__` says what is for others; without it, a leading `_` says what is not.
+/// `def` at the top of a module. `__all__` says which are for others; without it, a leading `_` says which are not.
 fn python(text: &str) -> Vec<Found> {
     let listed = python_all(text);
     let mut found: Vec<Found> = Vec::new();
     let mut at = 0;
     let mut line_start = true;
     let mut depth = 0_usize;
+    // The function being read, and where the code read so far ends.
+    let mut current: Option<usize> = None;
+    let mut last = 0;
     while at < text.len() {
         let rest = &text[at..];
+        if line_start
+            && depth == 0
+            && !rest.starts_with([' ', '\t', '\r', '\n', '#'])
+            && let Some(current) = current.take()
+        {
+            found[current].end = last;
+        }
         let head = rest
             .strip_prefix("async def ")
             .or_else(|| rest.strip_prefix("def "));
@@ -923,7 +1023,7 @@ fn python(text: &str) -> Vec<Found> {
             let public = listed
                 .as_ref()
                 .map_or(!name.starts_with('_'), |listed| listed.contains(name));
-            if public && !name.is_empty() {
+            if !name.is_empty() {
                 // An `@overload`, or a version for another platform, gives way to the last one.
                 found.retain(|other| other.name != name);
                 let kind = if rest.starts_with("async") {
@@ -931,15 +1031,19 @@ fn python(text: &str) -> Vec<Found> {
                 } else {
                     ""
                 };
+                current = Some(found.len());
                 found.push(Found {
                     name: name.to_string(),
                     component: false,
+                    exported: public,
                     signature: format!("{kind}{}", one_line(&text[name_at..end], Lang::Python)),
                     at,
+                    end,
                     doc: docstring(&text[(end + 1).min(text.len())..]),
                 });
             }
             at = end;
+            last = end;
             line_start = false;
             continue;
         }
@@ -949,7 +1053,14 @@ fn python(text: &str) -> Vec<Found> {
             _ => {}
         }
         line_start = rest.starts_with('\n');
+        let blank = rest.starts_with(char::is_whitespace) || rest.starts_with('#');
         at = past(text, at, Lang::Python);
+        if !blank {
+            last = at;
+        }
+    }
+    if let Some(current) = current {
+        found[current].end = last;
     }
     found
 }
@@ -1004,11 +1115,17 @@ fn docstring(body: &str) -> Option<String> {
 mod tests {
     use super::*;
 
-    fn heads(found: Vec<Found>) -> Vec<String> {
+    fn heads(mut found: Vec<Found>) -> Vec<String> {
+        found.sort_by_key(|found| found.at);
         found
             .into_iter()
             .map(|found| {
-                let kind = if found.component { "<>" } else { "" };
+                let kind = match (found.exported, found.component) {
+                    (true, true) => "<>",
+                    (true, false) => "",
+                    (false, true) => "own <>",
+                    (false, false) => "own ",
+                };
                 let doc = found.doc.map_or(String::new(), |doc| {
                     format!(" -- {}", doc.replace('\n', "/"))
                 });
@@ -1018,7 +1135,7 @@ mod tests {
     }
 
     #[test]
-    fn scripts_list_what_they_export_in_every_form() {
+    fn scripts_list_functions_in_every_form() {
         for (text, expected) in [
             (
                 "/** Adds tax.\n * Rounds up. */\nexport function tax(a: number, { b }: { b: string } = { b: '(' }): { c: number } {\n  return 1\n}\n",
@@ -1051,7 +1168,7 @@ mod tests {
             ),
             (
                 "const a = () => 1\nfunction b() {}\nfunction hidden() {}\nexport { a, b as c }\nexport { d } from './d'\nexport * from './e'\n",
-                &["a()", "c = b()"],
+                &["a()", "c = b()", "own hidden()"],
             ),
             (
                 "export function over(a: string): string\nexport function over(a: number): number\nexport function over(a: any) { return a }\n",
@@ -1063,6 +1180,14 @@ mod tests {
             ),
             ("export default function (a) {}\n", &["file(a)"]),
             (
+                "const own = (a) => a\nconst named = function inner() {}\nconst n = 1\nconst Box = memo(() => 1)\n",
+                &[
+                    "own own(a)",
+                    "own named = function inner()",
+                    "own <>Box = memo(()",
+                ],
+            ),
+            (
                 "const x = () => 1\nmodule.exports = { x, y: x, z: 1 }\nexports.w = function (a) {}\n",
                 &["x()", "w = function (a)"],
             ),
@@ -1072,7 +1197,7 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                heads(script_exports(text, true, &|| "file".to_string())),
+                heads(script_functions(text, true, &|| "file".to_string())),
                 expected,
                 "{text}"
             );
@@ -1108,7 +1233,7 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                heads(script_exports(text, true, &|| "file".to_string())),
+                heads(script_functions(text, true, &|| "file".to_string())),
                 expected,
                 "{text}"
             );
@@ -1121,15 +1246,18 @@ mod tests {
     }
 
     #[test]
-    fn rust_lists_functions_for_the_crate_but_no_methods() {
-        let text = "/// Adds.\n///\n/// Twice.\n#[must_use]\n#[cfg(\n  unix)]\npub async fn add<'a, T: Into<u8>>(\n    a: &'a T, // why\n    b: [u8; 2],\n) -> Result<u8, ()>\nwhere\n    T: Copy,\n{ let c = '{'; }\npub(crate) const fn near() {}\npub(super) fn close() {}\nfn own() {}\npub struct A { pub b: u8 }\nimpl A { pub fn method(&self) {} }\npub mod deep { pub fn inside() {} }\npub use x::fn_like;\n// Not a doc.\npub fn plain() {}\n";
+    fn rust_lists_functions_but_no_methods_or_tests() {
+        let text = "/// Adds.\n///\n/// Twice.\n#[must_use]\n#[cfg(\n  unix)]\npub async fn add<'a, T: Into<u8>>(\n    a: &'a T, // why\n    b: [u8; 2],\n) -> Result<u8, ()>\nwhere\n    T: Copy,\n{ let c = '{'; }\npub(crate) const fn near() {}\npub(super) fn close() {}\nfn own() {}\npub struct A { pub b: u8 }\nimpl A { pub fn method(&self) {} }\npub mod deep { pub fn inside() {} }\npub use x::fn_like;\n// Not a doc.\npub fn plain() {}\nextern \"C\" { fn there(); }\n#[cfg(test)]\nmod tests { fn helper() {} }\n#[test]\nfn checks() {}\n#[cfg(not(test))]\nunsafe fn last() {}\n";
         assert_eq!(
             heads(rust(text)),
             [
                 "add<'a, T: Into<u8>>(a: &'a T, b: [u8; 2]) -> Result<u8, ()> where T: Copy, -- Adds.//Twice.",
                 "near()",
+                "own close()",
+                "own own()",
                 "inside()",
-                "plain()"
+                "plain()",
+                "own last()"
             ]
         );
     }
@@ -1141,6 +1269,7 @@ mod tests {
             heads(python(text)),
             [
                 "async get(a: dict[str, int] = {'x': 1}, *rest) -> str -- Gets it.//Slowly.",
+                "own _own()",
                 "short(a)"
             ]
         );
@@ -1148,14 +1277,50 @@ mod tests {
             heads(python(
                 "__all__ = [\n  # (these)\n  '_a',\n]\ndef _a(): pass\ndef b(): pass\n"
             )),
-            ["_a()"]
+            ["_a()", "own b()"]
         );
         assert_eq!(
             heads(python(
                 "__all__ = ['a'] + more\ndef _a(): pass\ndef b(): pass\n"
             )),
-            ["b()"]
+            ["own _a()", "b()"]
         );
+    }
+
+    #[test]
+    fn a_function_ends_where_its_code_does() {
+        let script = "function a() {\n  return /}/\n}\n;[1].map(f)\nconst b = () =>\n  1 // one\n\n// About c.\nfunction c(x: 1): 1\nfunction c(x: any) {\n  return <p>it's {x}</p>\n}\nrun()\nexport const d = memo(() => {\n  go()\n})";
+        let python_text = "def a(\n    x,\n):\n    y = '''\nz\n'''\n    return (\ny)\n\n    # Done.\n# About b.\n@cached\ndef b(): pass\nx = 1\n";
+        let rust_text =
+            "fn a()\nwhere\n    A: B,\n{\n    if x { '}' }\n}\n\nmod m {\n    fn b() {\n    }\n}\n";
+        let mut scripts = script_functions(script, true, &String::new);
+        scripts.sort_by_key(|found| found.at);
+        for (text, found, expected) in [
+            (
+                script,
+                scripts,
+                &[("a", 1, 3), ("b", 5, 6), ("c", 9, 12), ("d", 14, 16)][..],
+            ),
+            (
+                python_text,
+                python(python_text),
+                &[("a", 1, 8), ("b", 13, 13)],
+            ),
+            (rust_text, rust(rust_text), &[("a", 1, 6), ("b", 9, 10)]),
+        ] {
+            let lines = Lines::new(text);
+            let places: Vec<(&str, usize, usize)> = found
+                .iter()
+                .map(|found| {
+                    (
+                        found.name.as_str(),
+                        lines.at(found.at),
+                        lines.at(found.end - 1),
+                    )
+                })
+                .collect();
+            assert_eq!(places, expected, "{text}");
+        }
     }
 
     #[test]
@@ -1165,7 +1330,7 @@ mod tests {
         let python_text =
             "__all__ = ['é']\nasync def é(a='é', b=\"\\é\") -> 'é':\n    \"\"\"é\\\"\"\"\"\n";
         for (end, _) in script.char_indices() {
-            script_exports(&script[..end], true, &String::new);
+            script_functions(&script[..end], true, &String::new);
         }
         for (end, _) in rust_text.char_indices() {
             rust(&rust_text[..end]);

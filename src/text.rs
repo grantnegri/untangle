@@ -412,10 +412,11 @@ impl Text {
         let components = found.entries.iter().filter(|entry| entry.component);
         let components = components.count();
         self.line(&format!(
-            "Inventory: {} and {} for other files to use, in {}",
+            "Inventory: {} and {} in {}. Other files can use those marked `export`, {} of them",
             plural(found.entries.len() - components, "function"),
             plural(components, "component"),
             plural(found.files, "file"),
+            found.entries.iter().filter(|entry| entry.exported).count(),
         ));
         let files: Vec<&[Entry]> = found.entries.chunk_by(|a, b| a.file == b.file).collect();
         self.list(&files, |page, entries| {
@@ -423,7 +424,9 @@ impl Text {
             for entry in *entries {
                 let doc = entry.doc.as_deref().and_then(|doc| doc.lines().next());
                 let doc = doc.map_or(String::new(), |doc| format!("  # {doc}"));
-                page.line(&format!("  {}  {}{doc}", entry.line, entry.signature));
+                let export = if entry.exported { "export " } else { "" };
+                let (from, to) = (entry.line, entry.end_line);
+                page.line(&format!("  {from}-{to}  {export}{}{doc}", entry.signature));
             }
         });
     }

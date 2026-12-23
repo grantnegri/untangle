@@ -36,7 +36,7 @@ Commands:
 
 Also:
   layers       What depends on what, and what points backwards (TypeScript, JavaScript, Rust, Python)
-  inventory    Every exported function and component, for a reader to compare (TypeScript, JavaScript, Rust, Python)
+  inventory    Every top-level function and component, for a reader to compare (TypeScript, JavaScript, Rust, Python)
   names        Guides that name code which no longer exists
 
 Options:

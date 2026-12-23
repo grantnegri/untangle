@@ -166,12 +166,14 @@ pub fn inventory(found: &Inventory) -> String {
         .iter()
         .map(|entry| {
             format!(
-                "{{\"name\":{},\"kind\":\"{}\",\"signature\":{},\"file\":{},\"line\":{},\"doc\":{}}}",
+                "{{\"name\":{},\"kind\":\"{}\",\"exported\":{},\"signature\":{},\"file\":{},\"line\":{},\"endLine\":{},\"doc\":{}}}",
                 quote(&entry.name),
                 if entry.component { "component" } else { "function" },
+                entry.exported,
                 quote(&entry.signature),
                 quote(&entry.file),
                 entry.line,
+                entry.end_line,
                 reason(entry.doc.as_deref())
             )
         })

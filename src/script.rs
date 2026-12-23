@@ -45,8 +45,12 @@ pub struct Import {
 pub struct Script {
     pub trees: Vec<Tree>,
     pub imports: Vec<Import>,
-    /// Where each top-level statement starts, and each name declared in one.
-    pub starts: Vec<usize>,
+    /// Where each top-level statement starts, and each name declared in one, with the end of the token before it.
+    pub starts: Vec<(usize, usize)>,
+    /// Every place where a top-level statement may end: behind its last token, before a `;` or the next statement.
+    pub ends: Vec<usize>,
+    /// Behind each `}` that leads back to the top level.
+    pub closes: Vec<usize>,
 }
 
 /// Read one file. `jsx` is false for `.ts`, `.mts` and `.cts`, where `<Type>value` is a cast.
@@ -66,6 +70,10 @@ pub fn read(source: &str, jsx: bool) -> Script {
         words: None,
         imports: Vec::new(),
         owners: Vec::new(),
+        starts: Vec::new(),
+        ends: Vec::new(),
+        closes: Vec::new(),
+        last: start,
         failed: HashSet::new(),
         depth: 0,
     };
@@ -75,8 +83,8 @@ pub fn read(source: &str, jsx: bool) -> Script {
         scan.code(&mut trees, true);
         scan.at += 1;
     }
+    scan.ends.push(scan.last);
     let owners = scan.owners;
-    let starts = owners.iter().map(|(at, _)| *at).collect();
     let trees = trees
         .into_iter()
         .map(|root| {
@@ -92,7 +100,9 @@ pub fn read(source: &str, jsx: bool) -> Script {
     Script {
         trees,
         imports: scan.imports,
-        starts,
+        starts: scan.starts,
+        ends: scan.ends,
+        closes: scan.closes,
     }
 }
 
@@ -106,6 +116,11 @@ struct Scan<'a> {
     imports: Vec<Import>,
     /// Where each top-level declaration starts, and its name.
     owners: Vec<(usize, String)>,
+    starts: Vec<(usize, usize)>,
+    ends: Vec<usize>,
+    closes: Vec<usize>,
+    /// Behind the last token at the top level, blanks and comments left out.
+    last: usize,
     /// `<`s that turned out not to open an element. Without this, each unclosed one would be read again by every one
     /// around it.
     failed: HashSet<usize>,
@@ -331,6 +346,9 @@ impl<'a> Scan<'a> {
                     depth = depth.saturating_sub(1);
                     self.step(1);
                     before = Before::Value;
+                    if top && depth == 0 && byte == b'}' {
+                        self.closes.push(self.at);
+                    }
                 }
                 _ if is_word(byte) => {
                     let start = self.at;
@@ -342,7 +360,7 @@ impl<'a> Scan<'a> {
                         && !CONTINUES.contains(&word)
                         && self.finished(before, start)
                     {
-                        self.owners.push((start, String::new()));
+                        self.owns(start, String::new());
                     }
                     before = if !after_dot && EXPRESSION_FOLLOWS.contains(&word) {
                         Before::Operator
@@ -354,6 +372,9 @@ impl<'a> Scan<'a> {
                     }
                 }
                 _ => {
+                    if top && depth == 0 && byte == b';' {
+                        self.ends.push(self.last);
+                    }
                     // `x++ < y` and `x! < y`: the operator belongs to the value before it.
                     let postfix = before == Before::Value
                         && (byte == b'!' && self.peek(1) != b'='
@@ -367,9 +388,18 @@ impl<'a> Scan<'a> {
                     }
                 }
             }
+            if top {
+                self.last = self.at;
+            }
             after_dot = dot;
             new_line = false;
         }
+    }
+
+    fn owns(&mut self, start: usize, name: String) {
+        self.owners.push((start, name));
+        self.starts.push((start, self.last));
+        self.ends.push(self.last);
     }
 
     /// Whether the statement before `start` is over: it ended in a value or a semicolon.
@@ -388,12 +418,12 @@ impl<'a> Scan<'a> {
                     self.skip_blank();
                 }
                 let name = self.word().to_string();
-                self.owners.push((start, name));
+                self.owns(start, name);
                 self.at = resume;
             }
             "export" | "import" => {
                 if top {
-                    self.owners.push((start, String::new()));
+                    self.owns(start, String::new());
                 }
                 self.import(word, start);
             }

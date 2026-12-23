@@ -91,12 +91,12 @@ Two functions can do the same job and look nothing alike. No rule here finds tho
 ```text
 $ untangle inventory
 src/cart/store.ts
-  2  orderTotal(items: Item[]): number  # What the customer pays.
+  2-11  export orderTotal(items: Item[]): number  # What the customer pays.
 ```
 
-`untangle inventory` lists every exported function and component with its signature, file, line and doc comment, in TypeScript, JavaScript, Rust and Python. It gives no scores and no opinion on what belongs together. The skill has your agent read the list, open what may be the same, and look there before it writes a new helper. That part is the model's judgement, so two runs can differ.
+`untangle inventory` lists every function and component at the top level of a file, with its signature, file, lines and doc comment, in TypeScript, JavaScript, Rust and Python. It says which ones other files can use. The rest are listed too, because a helper that stays private to its file is often written again in the next one. It gives no scores and no opinion on what belongs together. The skill has your agent read the list, open what may be the same, and look there before it writes a new helper. That part is the model's judgement, so two runs can differ.
 
-Methods are not listed, nor are functions kept inside an object or a class.
+Methods are not listed, nor are functions kept inside an object, a class or another function.
 
 ## With Your Agent
 

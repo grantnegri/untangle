@@ -57,18 +57,18 @@ A short function with one changed line can fall below the default. Use `--alike 
 
 ## The same job with different code: `untangle inventory --json`
 
-`copies` compares how code is built, so it misses two functions that do one job in two ways. The inventory lists every exported function and component as facts: name, signature, file, line and doc comment, one entry a line. It makes no claim about which belong together. That is your judgement, so say so when you report it.
+`copies` compares how code is built, so it misses two functions that do one job in two ways. The inventory lists every top-level function and component as facts: name, signature, file, first and last line, doc comment, and `exported`, whether other files can use it. Private ones are listed because a helper nobody else can import is often written again. The JSON has one entry a line. It makes no claim about which belong together. That is your judgement, so say so when you report it.
 
 **To find them, when asked to look for duplicates beyond `copies`:**
 
-1. Save the list to a file outside the repository, and read all of it. If it is too long for that, read it one area at a time, and search it across areas for each kind of job you meet.
+1. Save the list to a file outside the repository, and read all of it. `untangle inventory --all` prints the same list in less than half the space, grouped by file, with the first line of each doc comment. If it is still too long, read it one area at a time, and search it across areas for each kind of job you meet. Names that appear in several files are a quick start, but most pairs have different names.
 2. Group by the job, not the name. Compare what goes in, what comes out and what the doc comment says, and think of the other words for it: format, render, to string; fetch, load, get. Jobs that are often written twice are dates and money, slugs and ids, paths and URLs, retries, debouncing, grouping and sorting, parsing and validating, reading settings, and error text.
 3. Open every function in a group before you report it. Compare edge cases: empty input, rounding, time zones, errors. Drop the group if they only sound alike.
-4. Report each group with its places, what differs, and which one you would keep. Then ask the question from the top of this page. A difference may be a bug in one of them.
+4. Report each group with its places, what differs, and which one you would keep. Then ask the question from the top of this page. A difference may be a bug in one of them. If the one to keep has `"exported": false`, merging means exporting it, or moving it to a place every caller can reach.
 
-Methods, functions inside objects, and functions that are not exported are not in the list. Search the code for those.
+Methods, functions inside objects, and functions inside other functions are not in the list. Search the code for those.
 
-**Before you write a new helper,** in any task in this repository, look in the inventory first. Search it for the job in several words, and for the types that go in and out: `untangle inventory --json | grep -iE 'slug|kebab|urlsafe'`. Open what comes close. Use it if it fits, extend it if the new case belongs to the same job, and write a new one only if neither is so.
+**Before you write a new helper,** in any task in this repository, look in the inventory first. Search it for the job in several words, and for the types that go in and out: `untangle inventory --json | grep -iE 'slug|kebab|urlsafe'`. Open what comes close. Use it if it fits, exporting it first if it is private to its file, extend it if the new case belongs to the same job, and write a new one only if neither is so.
 
 ## Also: layers, `untangle layers --json`
 
