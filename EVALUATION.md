@@ -12,8 +12,8 @@ Measured on 23 December 2026, on public repositories that played no part in sett
 | --- | --- | --- | --- |
 | Components that could be one, 10 repositories | `99f08a5` | 33 of 39 | 70–93% |
 | Components that could be one, 10 others | `291ac90` | 15 of 19 | 57–91% |
-| Functions that do the same job, from the inventory | `99f08a5` | 32 of 37 | 72–94% |
-| Functions that do the same job, from the inventory | `291ac90` | 9 of 12 | 47–91% |
+| Functions that do the same job, from the inventory, 2 whole repositories | `99f08a5` | 32 of 37 | 72–94% |
+| Functions that do the same job, from the inventory, 2 others | `291ac90` | 9 of 12 | 47–91% |
 
 **What an agent was sure of and got wrong:**
 
@@ -21,8 +21,8 @@ Measured on 23 December 2026, on public repositories that played no part in sett
 | --- | --- | --- | --- |
 | Components that could be one, wrong by both judges | `99f08a5` | 0 of 60 | 0–6% |
 | Components that could be one, wrong by both judges | `291ac90` | 0 of 60 | 0–6% |
-| Functions that do the same job | `99f08a5` | 0 of 60 | 0–6% |
-| Functions that do the same job | `291ac90` | 12 of 60 | 12–32% |
+| Functions that do the same job, 2 whole repositories | `99f08a5` | 0 of 60 | 0–6% |
+| Functions that do the same job, 2 others | `291ac90` | 12 of 60 | 12–32% |
 | Functions that do the same job, 4 more repositories | `d4cf177` | 0 of 63 | 0–6% |
 
 Of the 12 wrong ones, 7 were helpers in test files, which the agent had searched by itself. The skill now says to leave those alone, and to drop thin wrappers, single expressions and ported code. The last row was measured with that text.
@@ -31,7 +31,7 @@ Of the 12 wrong ones, 7 were helpers in test files, which the agent had searched
 
 | Sample | Wrong by both judges | 95% range |
 | --- | --- | --- |
-| First, an earlier version | 26 of 50 | 39–65% |
+| First, `99f08a5` | 25 of 50 | 37–63% |
 | Second, `291ac90` | 13 of 50 | 16–40% |
 
 A quarter to a half of what `copies` lists was wrong, depending on the repositories. **It is input for an agent, not a report.** The second sample is not an improvement over the first: they are different repositories, and that explains most of the difference. The rules changed again in `d4cf177`, so both samples are older than the current rules.
@@ -39,6 +39,7 @@ A quarter to a half of what `copies` lists was wrong, depending on the repositor
 What to keep in mind:
 
 - "Found" is measured against groups that two AI readers were both sure of. That leaves few groups, so the ranges are wide, and groups that both readers missed are not counted.
+- The first two function runs covered only 2 repositories each, so they say little about other code.
 - Most of the 33 groups of components came from one repository.
 - The ranges treat each group as independent. Groups from one repository are not, so the real uncertainty is larger.
 - Finding an existing component from a description worked in 38 of 40 cases. Ordinary search did as well, so the inventory is no better for that.

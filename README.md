@@ -183,9 +183,9 @@ Every finding is a suggestion to read, not a fault. AI judges read what it finds
 | --- | --- |
 | Components that could be one, found by an agent with the skill | 33 of 39, then 15 of 19 in other repositories |
 | The ones that agent was sure of | 0 of 60 judged wrong, both times |
-| Functions that do the same job, found by an agent with the skill | 32 of 37, then 9 of 12 |
+| Functions that do the same job, found by an agent with the skill | 32 of 37, then 9 of 12, in only 2 repositories each time |
 | The ones that agent was sure of | 0 of 60 wrong, then 12 of 60, then 0 of 63 after the skill was corrected |
-| `copies` by itself | 26 of 50 wrong, and 13 of 50 in other repositories |
+| `copies` by itself | 25 of 50 wrong, and 13 of 50 in other repositories |
 
 So let an agent read the list from `copies` before you act on it. By itself it is wrong in a quarter to a half of cases. No person checked the judges, the counts are small, and looking at a running frontend is untested. [How this was measured](EVALUATION.md).
 
