@@ -448,35 +448,12 @@ function layers() {
   return [...verdict, ...tab('What each part of the code uses. A row should need only the rows below it. Where two parts need each other, neither can be understood, tested or changed alone.', [pick], text => drawMap(maps[+pick.value], text))]
 }
 
-// ---- names ---------------------------------------------------------------------------------------------------------
-
-function names() {
-  const { missing, history: known, checked, guides } = data.names
-  const table = (items, empty) => items.length ? el('div', { className: 'scroll' }, el('table', { className: 'list' }, el('tbody', {},
-    el('tr', {}, ['Name', 'Guide', 'The code has'].map(head => el('th', {}, head))),
-    items.map(item => el('tr', {}, el('td', {}, el('code', {}, item.name)), el('td', {}, el('code', {}, at(item))), el('td', {}, el('code', {}, item.near.join(', '))))))))
-    : el('p', { className: 'none' }, empty)
-  return tab(`${plural(checked, 'code name')} appear in ${plural(guides, 'guide')}. A guide that names code which is gone sends people and agents looking for it.`, [], text => {
-    const kept = missing.filter(item => has(text, item.name, item.file)), gone = kept.filter(item => item.gone), other = kept.filter(item => !item.gone)
-    const near = item => item.near.length ? ` (the code now has ${item.near.join(', ')})` : ''
-    return [
-      ...known ? [el('h2', {}, 'Gone', el('small', {}, 'the code had it when the line was written')),
-        table(gone, text ? 'Nothing here matches the filter.' : 'No guide names code that has gone.')] : [],
-      ...gone.length ? [task(`These guides name code that no longer exists:\n${gone.map(item => `- ${at(item)} \`${item.name}\`${near(item)}`).join('\n')}\n\nFor each, find out from the code and its history what replaced it. Correct the line, or delete it if what it describes is gone too. Leave records of past work as they are.`)] : [],
-      el('h2', {}, 'Not in the code', el('small', {}, known ? 'and not there when the line was written' : 'this copy has no full history to say whether it ever was')),
-      table(other, text ? 'Nothing here matches the filter.' : 'None.'),
-      ...other.length ? [el('p', { className: 'lead' }, 'Often these belong to another tool, or stand for something the reader fills in.')] : [],
-    ]
-  })
-}
-
 // ---- tabs ----------------------------------------------------------------------------------------------------------
 
 const tabs = {
   components: ['Components', (data.components.bypassed || []).length + real(data.components.repeated), components],
   copies: ['Copies', data.copies ? real(data.copies.families) : 'not checked', copies],
   layers: ['Layers', plural(data.layers.maps.reduce((sum, map) => sum + map.knots.length, 0), 'loop'), layers],
-  names: ['Names', new Set(data.names.missing.filter(item => item.gone || !data.names.history).map(item => item.name)).size, names],
 }
 // What was written twice comes first. The rest stands apart from it.
 const ALSO = 'layers'

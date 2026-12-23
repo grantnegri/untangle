@@ -252,53 +252,6 @@ fn proposed_layers_pass_their_own_check() {
     assert_eq!(status, 0, "{proposed}\n{text}");
 }
 
-#[test]
-fn history_tells_a_name_that_went_from_one_that_was_never_here() {
-    let guide = "Call `parse_config` first, then `external_tool`. See `still_here`.\n";
-    let repo = Repo::new(&[
-        ("README.md", guide),
-        ("a.py", "def parse_config(): pass\ndef still_here(): pass\n"),
-    ]);
-    repo.commit(&[(
-        "a.py",
-        "def parse_config_file(): pass\ndef still_here(): pass\n",
-    )]);
-    let (status, text) = repo.run(&["names"]);
-    assert_eq!(status, 0);
-    assert!(
-        text.contains(
-            "1 of 3 code names in 1 guide are gone from the code; 1 were not in it when written"
-        ),
-        "{text}"
-    );
-    let (gone, never) = text.split_once("Not in the code when written").unwrap();
-    assert!(
-        gone.contains("README.md:1  parse_config  the code has parse_config_file"),
-        "{text}"
-    );
-    assert!(
-        never.contains("external_tool") && !text.contains("still_here"),
-        "{text}"
-    );
-
-    // A shallow copy cannot tell them apart, and says so.
-    let copy = Repo(repo.0.with_extension("shallow"));
-    let from = format!("file://{}", repo.0.display());
-    repo.git(&[
-        "clone",
-        "-q",
-        "--depth",
-        "1",
-        &from,
-        copy.0.to_str().unwrap(),
-    ]);
-    let (_, text) = copy.run(&["names"]);
-    assert!(
-        text.contains("2 of 3 code names") && text.contains("Without its full history"),
-        "{text}"
-    );
-}
-
 #[cfg(unix)]
 #[test]
 fn copies_and_the_page_use_the_report_jscpd_writes() {
@@ -597,9 +550,12 @@ fn an_import_of_one_copy_does_not_count_for_its_twin() {
 #[test]
 fn a_wrong_option_says_what_is_right() {
     let repo = Repo::new(&[("a.ts", "")]);
-    let (status, text) = repo.run(&["names", "--check"]);
+    let (status, text) = repo.run(&["copies", "--check"]);
     assert_eq!(status, 2);
     assert!(text.contains("--check works with: layers"), "{text}");
+    let (status, text) = repo.run(&["names"]);
+    assert_eq!(status, 2);
+    assert!(text.contains("moved to jit-doc-tree"), "{text}");
     let (status, text) = repo.run(&["components", "--alike", "80"]);
     assert_eq!(status, 2);
     assert!(text.contains("above 0 and up to 1"), "{text}");
@@ -791,61 +747,6 @@ fn the_map_of_a_folder_needs_a_folder_with_code() {
     assert_eq!(repo.run(&["layers", "--in", "."]).0, 0);
 }
 
-#[test]
-fn a_name_is_looked_for_in_everything_but_the_guides() {
-    let repo = Repo::new(&[
-        (
-            "AGENTS.md",
-            "`made_by_tool`, `from_vendor`, `old_letters`, `only_a_rule`, `only_a_note`\n",
-        ),
-        ("src/a.gen.py", "made_by_tool = 1\n"),
-        ("vendor/lib.py", "from_vendor = 1\n"),
-        (".gitattributes", "*.gen.py linguist-generated\n"),
-        (".cursor/rules/style.mdc", "only_a_rule\n"),
-        ("notes/one.txt", "only_a_note\n"),
-    ]);
-    fs::write(repo.0.join("old.py"), b"# caf\xe9\nold_letters = 1\n").unwrap();
-    let (_, text) = repo.run(&["names", "--docs", "notes/*.txt"]);
-    assert!(
-        text.contains("only_a_rule") && text.contains("only_a_note"),
-        "{text}"
-    );
-    for there in ["made_by_tool", "from_vendor", "old_letters"] {
-        assert!(!text.contains(there), "{text}");
-    }
-}
-
-#[test]
-fn a_file_that_moved_takes_its_old_name_with_it() {
-    let repo = Repo::new(&[
-        ("AGENTS.md", "Run `old_thing`.\n"),
-        ("old_thing.py", "x = 1\n"),
-    ]);
-    repo.git(&["mv", "old_thing.py", "new_thing.py"]);
-    let gone = "1 of 1 code names in 1 guide are gone";
-    let (_, text) = repo.run(&["names"]);
-    assert!(text.contains(gone), "{text}");
-    repo.commit(&[]);
-    let (_, text) = repo.run(&["names"]);
-    assert!(text.contains(gone), "{text}");
-}
-
-#[test]
-fn a_rename_not_committed_yet_is_still_a_name_that_went() {
-    let repo = Repo::new(&[
-        ("AGENTS.md", "Call `parse_config`.\n"),
-        ("a.py", "def parse_config(): pass\n"),
-    ]);
-    // Settings that name a missing file stop `git blame` by itself.
-    repo.git(&["config", "blame.ignoreRevsFile", ".missing"]);
-    fs::write(repo.0.join("a.py"), "def read_config(): pass\n").unwrap();
-    let (_, text) = repo.run(&["names"]);
-    assert!(
-        text.contains("1 of 1 code names in 1 guide are gone"),
-        "{text}"
-    );
-}
-
 #[cfg(unix)]
 #[test]
 fn links_out_of_the_repository_are_not_followed() {
@@ -940,58 +841,34 @@ fn a_draft_gives_every_file_that_takes_part_a_layer() {
 #[cfg(unix)]
 #[test]
 fn a_repository_cannot_have_git_start_its_programs() {
-    let repo = Repo::new(&[
-        ("AGENTS.md", "Call `parse_config`.\n"),
-        ("a.py", "def parse_config(): pass\n"),
-        (".gitattributes", "* filter=x diff=x\n"),
-    ]);
-    // A repository inside this one has settings of its own.
-    let inner = repo.0.join("inner");
-    fs::create_dir_all(&inner).unwrap();
-    let inner = Repo(inner);
-    inner.git(&["init", "-q", "-b", "main"]);
-    inner.commit(&[(".gitattributes", "* filter=inner\n"), ("a.txt", "a\n")]);
-    repo.commit(&[]);
+    let repo = Repo::new(LOOPED);
+    repo.commit(&[(".gitattributes", "* filter=x diff=x\n")]);
     let ran = repo.0.join(".git/ran");
     let program = format!("touch '{}'; cat", ran.display());
-    for key in [
-        "filter.x.clean",
-        "filter.x.process",
-        "diff.x.textconv",
-        "core.fsmonitor",
-    ] {
+    for key in ["filter.x.clean", "diff.x.textconv", "core.fsmonitor"] {
         repo.git(&["config", key, &program]);
     }
-    repo.git(&["config", "filter.x.required", "true"]);
-    inner.git(&["config", "filter.inner.clean", &program]);
-    fs::write(inner.0.join("a.txt"), "b\n").unwrap();
-    fs::write(repo.0.join("AGENTS.md"), "Call `parse_config` now.\n").unwrap();
-    fs::write(repo.0.join("a.py"), "def read_config(): pass\n").unwrap();
-    let (_, text) = repo.run(&["names"]);
-    assert!(text.contains("1 of 1 code names"), "{text}");
-    repo.run(&["layers"]);
+    fs::write(repo.0.join("new.ts"), "").unwrap();
+    for command in ["layers", "components", "inventory"] {
+        assert_eq!(repo.run(&[command]).0, 0);
+    }
     assert!(!ran.exists());
 }
 
 /// Containers and CI pass `safe.directory` this way, and Git reads nothing without it.
 #[test]
 fn git_settings_from_the_environment_still_count() {
-    let repo = Repo::new(&[
-        ("AGENTS.md", "Call `parse_config`.\n"),
-        ("a.py", "def parse_config(): pass\n"),
-    ]);
-    repo.commit(&[("a.py", "def read_config(): pass\n")]);
+    let repo = Repo::new(LOOPED);
     let output = Command::new(env!("CARGO_BIN_EXE_untangle"))
-        .arg("names")
+        .arg("layers")
         .current_dir(&repo.0)
         .env("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
         .env("GIT_CONFIG_COUNT", "1")
         .env("GIT_CONFIG_KEY_0", "safe.directory")
         .env("GIT_CONFIG_VALUE_0", "*")
-        .output()
+        .status()
         .unwrap();
-    let text = String::from_utf8_lossy(&output.stdout);
-    assert!(text.contains("are gone from the code"), "{text}");
+    assert!(output.success());
 }
 
 #[cfg(unix)]

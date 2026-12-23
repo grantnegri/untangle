@@ -297,11 +297,6 @@ pub fn is_product(file: &str) -> bool {
     !is_test(file) && is_known(file)
 }
 
-/// The same for the hints of `names`.
-pub fn is_source(file: &str) -> bool {
-    !is_known_test(file) && is_known(file)
-}
-
 fn is_known(file: &str) -> bool {
     file.rsplit_once('.').is_some_and(|(_, extension)| {
         matches!(
@@ -427,13 +422,13 @@ fn read(root: &Path, file: &str) -> Option<Vec<u8>> {
 }
 
 /// Text in any encoding that keeps ASCII, or `None` for binary data.
-pub fn any_text(bytes: &[u8]) -> Option<String> {
+fn any_text(bytes: &[u8]) -> Option<String> {
     (!bytes.contains(&0)).then(|| String::from_utf8_lossy(bytes).into_owned())
 }
 
 /// Git, without the programs a repository's own settings can have it start: a file watcher, or a transport that fetches
 /// what a partial clone left out.
-pub fn git_command(folder: &Path) -> Command {
+fn git_command(folder: &Path) -> Command {
     let mut command = Command::new("git");
     command
         .arg("-C")
@@ -466,12 +461,12 @@ fn marked_files(root: &Path, listed: &str) -> Result<BTreeSet<String>, String> {
         .collect())
 }
 
-pub fn git(folder: &Path, arguments: &[&str], input: Option<&str>) -> Result<String, String> {
+fn git(folder: &Path, arguments: &[&str], input: Option<&str>) -> Result<String, String> {
     output(git_command(folder).args(arguments), input)
 }
 
 /// What a Git command prints, or what it says went wrong.
-pub fn output(command: &mut Command, input: Option<&str>) -> Result<String, String> {
+fn output(command: &mut Command, input: Option<&str>) -> Result<String, String> {
     let mut child = command
         .stdin(if input.is_some() {
             Stdio::piped()

@@ -1,17 +1,14 @@
-//! `untangle` finds what a codebase wrote twice. It also maps which way code depends, and finds guides that name code
-//! which is gone.
+//! `untangle` finds what a codebase wrote twice. It also maps which way code depends.
 
 mod apart;
 mod body;
 mod copies;
 mod family;
 mod files;
-mod history;
 mod imports;
 mod inventory;
 mod json;
 mod layers;
-mod names;
 mod parts;
 mod report;
 mod reuse;
@@ -32,14 +29,13 @@ Find what your codebase wrote twice.
 Usage: untangle [COMMAND] [OPTIONS]
 
 Commands:
-  report       Both of these on one HTML page, with the maps and names below behind them (the default)
+  report       Both of these on one HTML page, with the maps of `layers` behind them (the default)
   components   Markup written again instead of reused (TSX, JSX)
   copies       Functions written more than once (15 languages, through jscpd)
 
 Also:
   layers       What depends on what, and what points backwards (TypeScript, JavaScript, Rust, Python)
   inventory    Every top-level function and component, for a reader to compare (TypeScript, JavaScript, Rust, Python)
-  names        Guides that name code which no longer exists
 
 Options:
   --repo DIR        The repository, or a folder in it [default: .]
@@ -54,7 +50,6 @@ Options:
   --in DIR          layers: draw the map inside this folder
   --propose         layers: print layers for a first untangle.txt
   --check           layers: fail when code breaks the layers in untangle.txt
-  --docs PATTERN    names, report: read these files as guides too; repeatable
   -h, --help        Print this help
   -V, --version     Print the version
 
@@ -76,7 +71,6 @@ struct Options {
     inside: Option<String>,
     check: bool,
     propose: bool,
-    docs: Vec<String>,
 }
 
 fn read_options(mut arguments: impl Iterator<Item = String>) -> Result<Options, String> {
@@ -109,11 +103,15 @@ fn read_options(mut arguments: impl Iterator<Item = String>) -> Result<Options, 
             "--in" => options.inside = Some(value()?),
             "--check" => options.check = true,
             "--propose" => options.propose = true,
-            "--docs" => options.docs.push(value()?),
-            "report" | "components" | "copies" | "layers" | "inventory" | "names"
+            "report" | "components" | "copies" | "layers" | "inventory"
                 if options.command.is_empty() =>
             {
                 options.command = argument;
+            }
+            "names" | "--docs" => {
+                return Err(format!(
+                    "`{argument}` moved to jit-doc-tree: https://github.com/grantnegri/jit-doc-tree"
+                ));
             }
             other => return Err(format!("unknown argument `{other}`. See `untangle --help`")),
         }
@@ -134,11 +132,10 @@ fn read_options(mut arguments: impl Iterator<Item = String>) -> Result<Options, 
         (options.inside.is_some(), "--in", &["layers"]),
         (options.check, "--check", &["layers"]),
         (options.propose, "--propose", &["layers"]),
-        (!options.docs.is_empty(), "--docs", &["names", "report"]),
         (
             options.json,
             "--json",
-            &["components", "copies", "layers", "inventory", "names"],
+            &["components", "copies", "layers", "inventory"],
         ),
     ] {
         if given && !commands.contains(&options.command.as_str()) {
@@ -226,14 +223,6 @@ fn run(options: &Options) -> Result<bool, String> {
                 text.inventory(&found);
             }
         }
-        "names" => {
-            let found = names::find(&repo, &options.docs);
-            if options.json {
-                text.out = report::names(&found);
-            } else {
-                text.names(&found);
-            }
-        }
         _ => run_report(&repo, options, alike, &mut text)?,
     }
     print(text.out.trim_end())?;
@@ -276,17 +265,15 @@ fn run_layers(repo: &Repo, options: &Options, text: &mut Text) -> Result<bool, S
 
 fn run_report(repo: &Repo, options: &Options, alike: f64, text: &mut Text) -> Result<(), String> {
     let project = Project::read(repo);
-    let (copies, components, uses, names) = std::thread::scope(|scope| {
+    let (copies, components, uses) = std::thread::scope(|scope| {
         let copies = scope.spawn(|| copies::find(repo, options.jscpd.as_deref(), alike));
         let components = scope.spawn(|| reuse::find(repo, alike, options.by_hand));
-        let names = scope.spawn(|| names::find(repo, &options.docs));
         let uses = project.uses();
         let done = "a check panicked";
         (
             copies.join().expect(done),
             components.join().expect(done),
             uses,
-            names.join().expect(done),
         )
     });
     let users = users::read(repo, &project, &uses, copies.as_deref().unwrap_or_default());
@@ -304,7 +291,6 @@ fn run_report(repo: &Repo, options: &Options, alike: f64, text: &mut Text) -> Re
     }
     text.heading("Also on the page");
     text.layers_line(&maps);
-    text.names_line(&names);
     let page = report::page(
         repo,
         copies.as_deref().map(|copies| (copies, &users)),
@@ -312,7 +298,6 @@ fn run_report(repo: &Repo, options: &Options, alike: f64, text: &mut Text) -> Re
         &maps,
         check.as_ref(),
         &uses,
-        &names,
     );
     let path = options
         .out
