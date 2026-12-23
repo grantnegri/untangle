@@ -211,6 +211,9 @@ pub fn is_test(path: &str) -> bool {
         || folders.split('/').any(folder)
         || HELPERS.contains(&stem)
         || stem == "tests"
+        || [".fixture", ".fixtures"]
+            .iter()
+            .any(|end| stem.ends_with(end))
         || ["-test", "-tests", "_test", "_tests", "_spec"]
             .iter()
             .any(|end| stem.ends_with(end))
@@ -557,6 +560,7 @@ mod tests {
             "src/cart_test.go",
             "spec/cart_spec.rb",
             "src/fixtures.ts",
+            "app/cart.fixture.js",
             "app/tests.py",
             "Shop.Tests/Cart.cs",
             "ios/ShopTests/Cart.swift",

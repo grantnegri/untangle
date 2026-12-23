@@ -12,6 +12,7 @@ mod inventory;
 mod json;
 mod layers;
 mod names;
+mod parts;
 mod report;
 mod reuse;
 mod script;
@@ -45,6 +46,7 @@ Options:
   --skip PATTERN    Leave files out, as `skip` in untangle.txt does; repeatable
   --alike RATIO     components, copies, report: how alike copies must be, above 0 and up to 1 [default: 0.8]
   --by-hand         components, report: also list plain elements where a component exists. Most are right as they are
+  --components      inventory: only components, with what each draws, its props and where it is used
   --all             List everything, not only the largest findings
   --json            Print JSON
   --out FILE        report: where to write the page [default: untangle.html in the system's temporary folder]
@@ -67,6 +69,7 @@ struct Options {
     alike: Option<f64>,
     all: bool,
     by_hand: bool,
+    components: bool,
     json: bool,
     out: Option<PathBuf>,
     jscpd: Option<String>,
@@ -99,6 +102,7 @@ fn read_options(mut arguments: impl Iterator<Item = String>) -> Result<Options, 
             }
             "--all" => options.all = true,
             "--by-hand" => options.by_hand = true,
+            "--components" => options.components = true,
             "--json" => options.json = true,
             "--out" => options.out = Some(PathBuf::from(value()?)),
             "--jscpd" => options.jscpd = Some(value()?),
@@ -125,6 +129,7 @@ fn read_options(mut arguments: impl Iterator<Item = String>) -> Result<Options, 
             &["components", "copies", "report"],
         ),
         (options.by_hand, "--by-hand", &["components", "report"]),
+        (options.components, "--components", &["inventory"]),
         (options.jscpd.is_some(), "--jscpd", &["copies", "report"]),
         (options.inside.is_some(), "--in", &["layers"]),
         (options.check, "--check", &["layers"]),
@@ -208,8 +213,15 @@ fn run(options: &Options) -> Result<bool, String> {
         "layers" => passed = run_layers(&repo, options, &mut text)?,
         "inventory" => {
             let found = inventory::read(&repo);
+            let parts = if options.json || options.components {
+                parts::read(&repo, &Project::read(&repo), &found)
+            } else {
+                Vec::new()
+            };
             if options.json {
-                text.out = report::inventory(&found);
+                text.out = report::inventory(&found, &parts, options.components);
+            } else if options.components {
+                text.parts(&found, &parts);
             } else {
                 text.inventory(&found);
             }

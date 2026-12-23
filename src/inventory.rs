@@ -6,6 +6,7 @@
 
 use crate::files::{Lines, Repo, folder_of, is_generated, is_product, parallel};
 use crate::imports::{script_parts, skip_quoted, stem_of};
+use crate::parts::clause;
 use crate::script;
 use std::collections::{HashMap, HashSet};
 
@@ -171,7 +172,7 @@ fn python_string_end(inside: &str, mark: &str) -> usize {
     inside.len()
 }
 
-fn blank(text: &str, mut at: usize) -> usize {
+pub fn blank(text: &str, mut at: usize) -> usize {
     loop {
         at += text[at..].len() - text[at..].trim_start().len();
         if text[at..].starts_with("//") || text[at..].starts_with("/*") {
@@ -182,12 +183,12 @@ fn blank(text: &str, mut at: usize) -> usize {
     }
 }
 
-fn is_name(c: char) -> bool {
+pub fn is_name(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '_' | '$')
 }
 
 /// The word at `at`, and where it ends.
-fn word(text: &str, at: usize) -> (&str, usize) {
+pub fn word(text: &str, at: usize) -> (&str, usize) {
     let end = text[at..]
         .find(|c| !is_name(c))
         .map_or(text.len(), |end| at + end);
@@ -201,7 +202,7 @@ fn after(text: &str, at: usize, wanted: &str) -> Option<usize> {
 }
 
 /// Past the bracket that closes the one at `at`. `<` counts as one when `at` is on it.
-fn closed(text: &str, at: usize, lang: Lang) -> Option<usize> {
+pub fn closed(text: &str, at: usize, lang: Lang) -> Option<usize> {
     let angles = text[at..].starts_with('<');
     let mut depth = 0_usize;
     let mut here = at;
@@ -228,7 +229,7 @@ fn closed(text: &str, at: usize, lang: Lang) -> Option<usize> {
 }
 
 /// Where a type that starts at `at` ends: at `=>`, at the `{` of a body, at a `=`, or at the end of the statement.
-fn type_end(text: &str, at: usize) -> usize {
+pub fn type_end(text: &str, at: usize) -> usize {
     let mut here = at;
     // Whether a type is still to come, so `{` opens one and is not the body.
     let mut open = true;
@@ -577,8 +578,35 @@ fn declaration(text: &str, start: usize, at: usize) -> Option<Declared> {
     })
 }
 
+/// `const Popover = PopoverPrimitive.Root`: a component of the project that is another one under a name of its own.
+fn alias(text: &str, imports: &[script::Import], found: &mut Declared) {
+    let capital = |name: &str| name.starts_with(char::is_uppercase);
+    let Some(rest) = text[found.head..].strip_prefix('=') else {
+        return;
+    };
+    let start = blank(text, text.len() - rest.len());
+    let (first, end) = word(text, start);
+    if !text[end..].starts_with('.') {
+        return;
+    }
+    let (last, end) = word(text, end + 1);
+    let over = text[end..].trim_start_matches([' ', '\t', '\r']);
+    if capital(&found.name)
+        && capital(first)
+        && capital(last)
+        && (over.is_empty() || over.starts_with([';', '\n']))
+        && imports.iter().any(|import| {
+            let names = clause(text, import.at);
+            names.iter().any(|(_, local)| local == first)
+        })
+    {
+        found.signature = Some(format!("{} = {first}.{last}", found.name));
+        found.draws = true;
+    }
+}
+
 /// `{ a, b as c }` or `{ a, b: c }` from `at`: the name inside this file, and the name others use.
-fn names_in_braces(text: &str, at: usize) -> Vec<(String, String)> {
+pub fn names_in_braces(text: &str, at: usize) -> Vec<(String, String)> {
     let Some(end) = text[at..]
         .starts_with('{')
         .then(|| closed(text, at, Lang::Script))
@@ -768,6 +796,9 @@ fn script_functions(text: &str, jsx: bool, own_name: &dyn Fn() -> String) -> Vec
             continue;
         }
         if let Some(mut found) = declaration(text, start, at) {
+            if jsx && found.signature.is_none() && !found.braced {
+                alias(text, &read.imports, &mut found);
+            }
             if found.name.is_empty() {
                 found.name = own_name();
                 found.signature = found.signature.map(|head| {

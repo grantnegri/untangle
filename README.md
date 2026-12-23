@@ -96,6 +96,18 @@ src/cart/store.ts
 
 Methods are not listed, nor are functions kept inside an object, a class or another function.
 
+### The Component You Already Have
+
+It is hard to look for a component when you don't know its name. `--components` lists them all with what tells them apart: the props, how many files use each one, and what it draws.
+
+```text
+$ untangle inventory --components
+src/ui/card.tsx
+  2  export Card(title, children?)  4 files  section>h2  # A box with a heading.
+```
+
+`section>h2` is a heading inside a section, and `a>(b+c)` is an `a` around a `b` and a `c`. With `--json`, each component also has one real place that uses it. Your agent matches what you describe, such as "a small box that opens next to a button", against that list. It can also take pictures of components that may be the same and compare them side by side. `untangle` itself runs none of your code.
+
 ## With Your Agent
 
 Ask for the list first:
@@ -174,7 +186,8 @@ What it leaves out or can't see:
 - Two functions that do the same job in different ways are not found by `copies`. The skill has your agent look for them in the inventory.
 - One changed line weighs a lot in a short function, and can push it below the default. `--alike 0.7` looks lower and finds more, with more noise.
 - A copy in a file that only another unused file imports is not marked. Nor is one in a file whose other functions are used.
-- Vue and Svelte templates are not compared as components.
+- Vue and Svelte templates are not compared as components, and their outline is left empty.
+- The count of files that use a component follows imports. A component that a framework loads by itself, such as a page, shows 0.
 
 ## Where to Read Next
 

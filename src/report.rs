@@ -7,6 +7,7 @@ use crate::inventory::Inventory;
 use crate::json::{list, quote};
 use crate::layers::{Check, Map};
 use crate::names::Names;
+use crate::parts::Part;
 use crate::reuse::{Bypassed, Place, Reuse};
 use crate::users::Users;
 use std::collections::BTreeMap;
@@ -163,13 +164,27 @@ pub fn layers(maps: &[Map], check: Option<&Check>, uses: &Uses) -> String {
 }
 
 /// One entry a line, so a long inventory can be searched and cut up by lines too.
-pub fn inventory(found: &Inventory) -> String {
+/// `parts` has one for each entry, and only components have more to say.
+pub fn inventory(found: &Inventory, parts: &[Option<Part>], components: bool) -> String {
     let entries: Vec<String> = found
         .entries
         .iter()
-        .map(|entry| {
+        .zip(parts)
+        .filter(|(entry, _)| entry.component || !components)
+        .map(|(entry, part)| {
+            let part = part.as_ref().map_or(String::new(), |part| {
+                let props = part.props.as_ref();
+                let props = props.map(|props| list(props.iter().map(|name| quote(name))));
+                format!(
+                    ",\"props\":{},\"draws\":{},\"usedIn\":{},\"usedAt\":{}",
+                    props.unwrap_or("null".to_string()),
+                    reason((!part.draws.is_empty()).then_some(part.draws.as_str())),
+                    part.used_in,
+                    reason(part.used_at.as_deref())
+                )
+            });
             format!(
-                "{{\"name\":{},\"kind\":\"{}\",\"exported\":{},\"signature\":{},\"file\":{},\"line\":{},\"endLine\":{},\"doc\":{}}}",
+                "{{\"name\":{},\"kind\":\"{}\",\"exported\":{},\"signature\":{},\"file\":{},\"line\":{},\"endLine\":{},\"doc\":{}{part}}}",
                 quote(&entry.name),
                 if entry.component { "component" } else { "function" },
                 entry.exported,
@@ -182,8 +197,13 @@ pub fn inventory(found: &Inventory) -> String {
         })
         .collect();
     format!(
-        "{{\"files\":{},\"functions\":[\n{}\n]}}",
+        "{{\"files\":{},\"{}\":[\n{}\n]}}",
         found.files,
+        if components {
+            "components"
+        } else {
+            "functions"
+        },
         entries.join(",\n")
     )
 }

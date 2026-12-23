@@ -209,12 +209,13 @@ fn by_name(file: &str, project: &Project) -> Option<&'static str> {
     loaded.then_some(FRAMEWORK)
 }
 
+/// The part of a file name that says which platform it is for.
+pub const PLATFORMS: &[&str] = &[
+    "android", "browser", "desktop", "electron", "ios", "macos", "native", "node", "web", "windows",
+];
+
 /// `card.ios.ts`, and `card.other.ts` beside it: an import of `./card` leads to whichever fits.
 fn is_variant(file: &str, repo: &Repo) -> bool {
-    const PLATFORMS: &[&str] = &[
-        "android", "browser", "desktop", "electron", "ios", "macos", "native", "node", "web",
-        "windows",
-    ];
     let folder = folder_of(file);
     let split = |file: &str| {
         let name = file.rsplit('/').next().unwrap_or(file);

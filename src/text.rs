@@ -6,6 +6,7 @@ use crate::imports::Uses;
 use crate::inventory::{Entry, Inventory};
 use crate::layers::{Check, Edge, Map};
 use crate::names::{Missing, Names};
+use crate::parts::Part;
 use crate::reuse::Reuse;
 use crate::users::Users;
 use std::cmp::Reverse;
@@ -433,6 +434,57 @@ impl Text {
                 let export = if entry.exported { "export " } else { "" };
                 let (from, to) = (entry.line, entry.end_line);
                 page.line(&format!("  {from}-{to}  {export}{}{doc}", entry.signature));
+            }
+        });
+    }
+
+    /// Components only, each with what it takes, what it draws and where it is used.
+    pub fn parts(&mut self, found: &Inventory, parts: &[Option<Part>]) {
+        /// Author's choices, so that a component takes a line. The JSON has all of it.
+        const PROPS: usize = 80;
+        const DRAWS: usize = 100;
+        let short = |text: &str, wide: usize| {
+            let mut cut: String = text.chars().take(wide).collect();
+            if cut.len() < text.len() {
+                cut.push('…');
+            }
+            cut
+        };
+        let known: Vec<(&Entry, &Part)> = found
+            .entries
+            .iter()
+            .zip(parts)
+            .filter_map(|(entry, part)| Some((entry, part.as_ref()?)))
+            .collect();
+        let files: Vec<&[(&Entry, &Part)]> = known.chunk_by(|a, b| a.0.file == b.0.file).collect();
+        self.line(&format!(
+            "Components: {} in {}. Each line has the props, how many files use it, and what it draws: `a>(b+c)` is an `a` around a `b` and a `c`",
+            known.len(),
+            plural(files.len(), "file"),
+        ));
+        self.list(&files, |page, known| {
+            page.heading(&known[0].0.file);
+            for (entry, part) in *known {
+                let doc = entry.doc.as_deref().and_then(|doc| doc.lines().next());
+                let doc = doc.map_or(String::new(), |doc| format!("  # {}", short(doc, DRAWS)));
+                let export = if entry.exported { "export " } else { "" };
+                let props = part
+                    .props
+                    .as_ref()
+                    .map_or("?".to_string(), |props| props.join(", "));
+                let draws = if part.draws.is_empty() {
+                    "?"
+                } else {
+                    &part.draws
+                };
+                page.line(&format!(
+                    "  {}  {export}{}({})  {}  {}{doc}",
+                    entry.line,
+                    entry.name,
+                    short(&props, PROPS),
+                    plural(part.used_in, "file"),
+                    short(draws, DRAWS),
+                ));
             }
         });
     }

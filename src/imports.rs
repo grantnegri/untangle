@@ -28,7 +28,7 @@ const PYTHON: &str = "abc antigravity argparse array ast asyncio atexit base64 b
 const DROPPED: &str = "aifc asynchat asyncore audioop cgi cgitb chunk crypt distutils imghdr imp lib2to3 mailcap msilib nis \
     nntplib ossaudiodev pipes smtpd sndhdr spwd sunau telnetlib uu xdrlib";
 
-const SCRIPTS: &[&str] = &[
+pub const SCRIPTS: &[&str] = &[
     "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "vue", "svelte",
 ];
 

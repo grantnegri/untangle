@@ -1017,6 +1017,77 @@ fn a_reader_that_stops_early_is_not_an_error() {
 }
 
 #[test]
+fn a_component_says_what_it_draws_what_it_takes_and_who_uses_it() {
+    let repo = Repo::new(&[
+        (
+            "src/ui/card.tsx",
+            "// A box with a heading.\nexport function Card({ title, children }: { title: string; children?: Node }) {\n  return <section><h2>{title}</h2>{children}</section>\n}\nexport const Lone = () => <Card title=\"a\"><p/></Card>\n",
+        ),
+        (
+            "src/ui/popover.tsx",
+            "import * as Base from 'base'\nexport const Popover = Base.Root\nexport default Popover\n",
+        ),
+        ("src/ui/rail.tsx", "export const Rail = () => <nav/>\n"),
+        ("src/ui/rail.web.tsx", "export const Rail = () => <div/>\n"),
+        // Files that only hand names on.
+        (
+            "src/ui/index.ts",
+            "export * from './card'\nexport { default as Popover } from './popover'\nexport { Rail } from './rail'\n",
+        ),
+        ("src/index.ts", "export * from './ui'\n"),
+        (
+            "src/a.tsx",
+            "import { Card as Box, Popover, Rail } from '.'\nexport const A = () => (\n  <Box title=\"x\"><Popover/><Rail/></Box>\n)\n",
+        ),
+        (
+            "src/b.tsx",
+            "import * as ui from './ui'\nexport const B = () => <ui.Card/>\n",
+        ),
+        (
+            "src/c.ts",
+            "import { Card } from './ui/card'\nexport const views = { card: Card }\n",
+        ),
+        // None of these is a use of it.
+        (
+            "src/d.tsx",
+            "import type { Card } from './ui/card'\nimport { Rail } from 'other'\nexport const D = () => <Rail/>\n",
+        ),
+        (
+            "src/a.test.tsx",
+            "import { Card } from './ui'\nexport const T = () => <Card/>\n",
+        ),
+        (
+            "src/plain.ts",
+            "export function total(a: number) {\n  return a\n}\n",
+        ),
+    ]);
+    let (status, json) = repo.run(&["inventory", "--components", "--json"]);
+    assert_eq!(status, 0, "{json}");
+    for part in [
+        "\"props\":[\"title\",\"children?\"],\"draws\":\"section>h2\",\"usedIn\":4,\"usedAt\":\"src/a.tsx:3\"",
+        "\"signature\":\"Popover = Base.Root\"",
+        "\"props\":null,\"draws\":\"Base.Root\",\"usedIn\":1,\"usedAt\":\"src/a.tsx:3\"",
+        "\"draws\":\"nav\",\"usedIn\":1,",
+        "\"draws\":\"div\",\"usedIn\":1,",
+        "\"props\":[],\"draws\":\"Card>p\",\"usedIn\":0,\"usedAt\":null",
+    ] {
+        assert!(json.contains(part), "{part}\n{json}");
+    }
+    assert!(!json.contains("total"), "{json}");
+    // The full list has the same facts, and functions as before.
+    let (_, json) = repo.run(&["inventory", "--json"]);
+    assert!(
+        json.contains("\"draws\":\"section>h2\"") && json.contains("total(a: number)"),
+        "{json}"
+    );
+
+    let (_, text) = repo.run(&["inventory", "--components"]);
+    let line = "  2  export Card(title, children?)  4 files  section>h2  # A box with a heading.\n";
+    assert!(text.contains(line) && !text.contains("total"), "{text}");
+    assert_eq!(repo.run(&["copies", "--components"]).0, 2);
+}
+
+#[test]
 fn the_inventory_lists_functions_and_says_which_are_exported() {
     let repo = Repo::new(&[
         (
@@ -1042,7 +1113,7 @@ fn the_inventory_lists_functions_and_says_which_are_exported() {
         json,
         r#"{"files":4,"functions":[
 {"name":"clean","kind":"function","exported":true,"signature":"clean(a, b=1)","file":"jobs/clean.py","line":1,"endLine":2,"doc":"Cleans."},
-{"name":"Card","kind":"component","exported":true,"signature":"Card({ a }: Props)","file":"src/Card.tsx","line":1,"endLine":1,"doc":null},
+{"name":"Card","kind":"component","exported":true,"signature":"Card({ a }: Props)","file":"src/Card.tsx","line":1,"endLine":1,"doc":null,"props":["...Props","a"],"draws":"div","usedIn":0,"usedAt":null},
 {"name":"hi","kind":"function","exported":true,"signature":"hi()","file":"src/lib.rs","line":2,"endLine":2,"doc":"Says \"hi\"."},
 {"name":"withTax","kind":"function","exported":true,"signature":"withTax(net: number): number","file":"src/money.ts","line":5,"endLine":7,"doc":"Adds the tax.\nRounds up."},
 {"name":"own","kind":"function","exported":false,"signature":"own()","file":"src/money.ts","line":8,"endLine":8,"doc":null}
