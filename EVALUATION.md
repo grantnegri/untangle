@@ -4,7 +4,7 @@ How often a finding is right, how much an agent finds with the skill, and how we
 
 ## On code it was not tuned on
 
-Measured on 22 and 23 December 2026, on public repositories that played no part in setting the rules. An agent followed the skill, and two AI judges then read what it reported. The commits are versions of untangle.
+Measured on 23 December 2026, on public repositories that played no part in setting the rules. An agent followed the skill, and two AI judges then read what it reported. The commits are versions of untangle.
 
 **What an agent found**, out of the groups that two AI readers were both sure of:
 
