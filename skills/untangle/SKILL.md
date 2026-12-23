@@ -1,17 +1,17 @@
 ---
 name: untangle
-description: "Find and fix code that was written again instead of reused, parts of a codebase that depend on each other both ways, and docs that name code which is gone. Use when asked to deduplicate, find un-reused or rebuilt components, consolidate copied functions, untangle or deconvolute a codebase, map or enforce layers, break import cycles, or check that AGENTS.md and README still match the code."
+description: "Finds what a codebase wrote twice: components rebuilt by hand, and functions that were copied and drifted apart. Use when asked to deduplicate, find un-reused or rebuilt components, find or consolidate copied functions, look for a fix that one copy missed, or clean up repeated code. Also maps what depends on what, for breaking import cycles and holding layers in CI, and checks whether AGENTS.md and README still name code that exists."
 ---
 
 # Untangle
 
-`untangle` finds candidates. You decide which are real by reading the code, then change only those. It never edits the repository.
+`untangle` finds what a codebase wrote twice. Its findings are candidates: you decide which are real by reading the code, then change only those. It never edits the repository.
 
 If the command is missing, ask before installing it: `cargo install --git https://github.com/grantnegri/untangle` (Rust 1.88+). `copies` and `report` also need Node, and fetch a pinned `jscpd` the first time.
 
 ## Start with what the person wants
 
-- **They want to see the state of the code:** run `untangle`, give them the page it writes, and name the two or three findings you would start with and why. Change nothing.
+- **They want to see the state of the code:** run `untangle`, give them the page it writes, and name the two or three components or copies you would start with and why. Bring up layers or names only if they asked or a merge depends on them. Change nothing.
 - **They ask about one kind of problem, or several in order:** run those commands with `--json` and follow their sections below. The page is not needed.
 - **They want the codebase cleaned up:** show them the page first and agree on a first batch. Take one finding, or one family of findings, per change, so each can be reviewed and undone alone.
 
@@ -55,7 +55,9 @@ Merging the wrong things costs more than a copy. If the shared version would nee
 
 A short function with one changed line can fall below the default. Use `--alike 0.7` to look for those; expect more noise.
 
-## Layers: `untangle layers --json`
+## Also: layers, `untangle layers --json`
+
+Use this when the question is what depends on what, or where a merged copy can live so that every caller reaches it.
 
 A loop means none of its parts can be understood, tested or changed alone. The tool marks the lightest links that run against the rest as `backwards`. That is a guess from counts, so check it against what the parts are for.
 
@@ -74,7 +76,7 @@ To keep layers once they are right:
 2. The draft ends with an `allow FROM -> TO FILES` line for each link that runs against the order today. After changing the layers, run `untangle layers --check` and bring those lines up to date, each with `# why`. The number may only go down.
 3. Put `untangle layers --check` in CI, and link `untangle.txt` from the repository's agent instructions.
 
-## Names: `untangle names --json`
+## Also: names, `untangle names --json`
 
 `gone: true` means the code had that name when a line using it was written. `near` lists names in today's code that contain it or that it contains, often what it was renamed to. If they don't settle it, `git log -S NAME -- FOLDER` finds the change that dropped it; without a folder that can take minutes. Then fix the sentence, not only the word: the instruction around it may be out of date too. If nothing replaced it, delete the instruction.
 

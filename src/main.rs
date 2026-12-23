@@ -1,4 +1,5 @@
-//! `untangle` finds what was rebuilt instead of reused, which way code depends, and guides that name code that is gone.
+//! `untangle` finds what a codebase wrote twice. It also maps which way code depends, and finds guides that name code
+//! which is gone.
 
 mod apart;
 mod copies;
@@ -23,14 +24,16 @@ use std::process::ExitCode;
 use text::{Text, tame};
 
 const HELP: &str = "\
-Find what was rebuilt instead of reused, and which way the code depends.
+Find what your codebase wrote twice.
 
 Usage: untangle [COMMAND] [OPTIONS]
 
 Commands:
-  report       Everything below on one HTML page (the default)
+  report       Both of these on one HTML page, with the maps and names below behind them (the default)
   components   Markup written again instead of reused (TSX, JSX)
   copies       Functions written more than once (15 languages, through jscpd)
+
+Also:
   layers       What depends on what, and what points backwards (TypeScript, JavaScript, Rust, Python)
   names        Guides that name code which no longer exists
 
@@ -262,15 +265,17 @@ fn run_report(repo: &Repo, options: &Options, alike: f64, text: &mut Text) -> Re
     let users = users::read(repo, &project, &uses, copies.as_deref().unwrap_or_default());
     let maps = layers::maps(repo, &project.packages, &uses);
     let check = (!repo.settings.layers.is_empty()).then(|| layers::check(repo, &uses));
+    text.line("Written twice");
     text.components_line(&components);
     match &copies {
         Ok(copies) => text.copies_line(copies, &users),
-        // The other three need nothing from outside, so they are still worth having.
+        // The others need nothing from outside, so they are still worth having.
         Err(error) => {
             let error: Vec<&str> = error.lines().collect();
             text.line(&format!("Functions: not checked. {}", error.join(" ")));
         }
     }
+    text.heading("Also on the page");
     text.layers_line(&maps);
     text.names_line(&names);
     let page = report::page(

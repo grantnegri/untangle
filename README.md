@@ -2,9 +2,9 @@
 
 # untangle
 
-**Finds code that was written again instead of reused, parts that depend on each other both ways, and docs that name code which is gone.**
+**Finds what your codebase wrote twice.**
 
-Some of this is hard to see from inside a codebase. Nobody opens two settings screens side by side to notice they are the same screen, and a fix made in one copy of a function says nothing about the other.
+It lists components rebuilt by hand and functions that were copied and then drifted apart. This is hard to see from inside a codebase. Nobody opens two settings screens side by side to notice they are the same screen, and a fix made in one copy of a function says nothing about the other.
 
 [Website](https://untangle.pennant.run) · [Example Report](https://untangle.pennant.run/example) · [Evaluation](EVALUATION.md) · [jit-doc-tree, Its Companion](https://github.com/grantnegri/jit-doc-tree)
 
@@ -84,7 +84,17 @@ A copy is marked `nothing imports this file` when that is so and another copy wo
 
 [jscpd](https://github.com/kucherenko/jscpd) compares the functions, in 15 languages. `untangle` runs a pinned version, groups its pairs into families, and sorts them by how many lines would go.
 
-### Parts That Depend on Each Other Both Ways
+## With Your Agent
+
+Ask for the list first:
+
+> Use the untangle skill to show me what this codebase wrote twice. Start with the components, and don't edit anything yet.
+
+The skill has your agent read every copy and ask one question: when one of these changes, must the others change for the same reason? If so, it merges them. If not, it leaves them alone and says why. It also reports a fix that one copy missed, and where nothing uses one side, it checks whether that side can simply go.
+
+## Also: What Depends on What
+
+Merging copies raises a second question: where should the one copy live, so that everything can reach it? `untangle layers` shows which parts of the code use which, and where two depend on each other both ways.
 
 <div align="center">
 <picture>
@@ -103,25 +113,7 @@ $ untangle layers
 
 The page draws your code as a map: pick a part to see what it needs and what needs it. It reads imports in TypeScript, JavaScript, Rust and Python.
 
-### Docs That Name Code Which Is Gone
-
-```text
-$ untangle names
-Gone: the code had it when the line was written
-  AGENTS.md:1  sum_order
-```
-
-It checks the `code names` in your `README.md`, `AGENTS.md` and similar files. Git history tells a name that went away from one that was never yours, such as another tool's command.
-
-## With Your Agent
-
-Ask for the list first:
-
-> Use the untangle skill to show me what this codebase wrote twice. Start with the components, and don't edit anything yet.
-
-The skill has your agent read every copy and ask one question: when one of these changes, must the others change for the same reason? If so, it merges them. If not, it leaves them alone and says why. It also reports a fix that one copy missed.
-
-## Keep It That Way
+### Keep the Order
 
 Write down which way your code should depend, and let CI hold it there. `untangle layers --propose` prints a first draft of `untangle.txt` from how the code stands. With names and reasons added, it might read:
 
@@ -145,6 +137,10 @@ untangle layers --check
 This fails when a file uses a layer above its own, or when it links to code that has no layer yet, such as a new folder. The reason after `#` is printed with the failure, so whoever broke the rule sees why it is there.
 
 A folder stands for everything in it. When two lines fit a file, the longer path decides. Put a path with a space in `"quotes"`.
+
+### Docs That Name Code Which Is Gone
+
+`untangle names` lists the `code names` in your `README.md`, `AGENTS.md` and similar files that the code no longer has. Git history tells a name that went away from one that was never yours, such as another tool's command.
 
 ## How Far to Trust It
 
@@ -175,7 +171,7 @@ What it leaves out or can't see:
 | See the page it writes before you install it | [Example report](https://untangle.pennant.run/example) |
 | Read how your agent decides what to merge | [The skill](skills/untangle/SKILL.md) |
 | Check how the accuracy was measured | [Evaluation](EVALUATION.md) |
-| Find unused exports and dependencies | [knip](https://knip.dev) |
+| Find unused exports, files and dependencies | [knip](https://knip.dev) |
 | Set fixed rules on single imports | [dependency-cruiser](https://github.com/sverweij/dependency-cruiser) |
 | Check which rules reach your coding agent | [jit-doc-tree](https://github.com/grantnegri/jit-doc-tree) |
 | See the project both tools come from | [The Pennant Run factory](https://factory.pennant.run) |

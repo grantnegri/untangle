@@ -5,10 +5,10 @@ name = "untangle"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
-description = "Finds rebuilt components, copied functions, backwards dependencies and docs that name code which no longer exists"
+description = "Finds what your codebase wrote twice: components rebuilt by hand, and functions that were copied and drifted apart"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/grantnegri/untangle"
-keywords = ["duplicates", "refactoring", "architecture", "react", "agents"]
+keywords = ["duplicates", "refactoring", "copy-paste", "react", "agents"]
 categories = ["command-line-utilities", "development-tools"]
 
 [lints.clippy]

@@ -1,4 +1,4 @@
-//! JSON for each command, and the HTML page that holds all four.
+//! JSON for each command, and the HTML page that holds them all.
 
 use crate::copies::{self, Copies};
 use crate::files::Repo;

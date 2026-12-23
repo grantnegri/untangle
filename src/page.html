@@ -34,6 +34,7 @@ h1 { font-size: 20px; line-height: 1.3; margin: 0 auto 12px 0; letter-spacing: -
 nav { display: flex; gap: 22px; overflow-x: auto; scrollbar-width: none }
 nav button { background: none; border: 0; border-bottom: 3px solid transparent; padding: 6px 0 10px; color: var(--soft); cursor: pointer; white-space: nowrap }
 nav button[aria-selected=true] { color: var(--ink); border-color: var(--ink); font-weight: 600 }
+nav .also { margin-left: 18px }
 nav b { font-weight: 400; color: var(--soft); font-variant-numeric: tabular-nums; margin-left: 5px }
 
 .lead { max-width: 68ch; margin: 24px 0 16px }
@@ -477,15 +478,18 @@ const tabs = {
   layers: ['Layers', plural(data.layers.maps.reduce((sum, map) => sum + map.knots.length, 0), 'loop'), layers],
   names: ['Names', new Set(data.names.missing.filter(item => item.gone || !data.names.history).map(item => item.name)).size, names],
 }
+// What was written twice comes first. The rest stands apart from it.
+const ALSO = 'layers'
 const buttons = Object.entries(tabs).map(([id, [label, count]]) => el('button', { onclick: () => { history.replaceState(null, '', `#${id}`); show(id) } }, label, el('b', {}, count.toLocaleString())))
+buttons[Object.keys(tabs).indexOf(ALSO)].classList.add('also')
 buttons.forEach(button => button.setAttribute('role', 'tab'))
 function show(id) {
   Object.keys(tabs).forEach((other, index) => { buttons[index].ariaSelected = String(other === id) })
   main.replaceChildren(...tabs[id][2]())
 }
 document.querySelector('nav').append(...buttons)
-document.querySelector('h1').textContent = data.repo
-document.title = `${data.repo} · Untangle`
+document.querySelector('h1').textContent = `What ${data.repo} wrote twice`
+document.title = `What ${data.repo} wrote twice`
 show(tabs[location.hash.slice(1)] ? location.hash.slice(1) : 'components')
 </script>
 </body>
