@@ -42,6 +42,16 @@ impl Json {
         .flatten()
     }
 
+    /// Every text inside.
+    pub fn texts<'j>(&'j self, found: &mut Vec<&'j str>) {
+        match self {
+            Self::Text(text) => found.push(text),
+            Self::List(list) => list.iter().for_each(|item| item.texts(found)),
+            Self::Map(map) => map.values().for_each(|item| item.texts(found)),
+            Self::Other => {}
+        }
+    }
+
     /// The first text inside, which is what `exports` and `imports` conditions lead to.
     pub fn first_text(&self) -> Option<&str> {
         match self {

@@ -3,7 +3,7 @@
 //! Only uses inside the repository are kept. A use that should land in the repository and does not is counted, so a
 //! map with gaps says so.
 
-use crate::files::{Lines, Repo, folder_of, is_test, parallel, upwards};
+use crate::files::{Lines, Repo, folder_of, is_source, is_test, parallel, upwards};
 use crate::json::{self, Json};
 use crate::script;
 use std::collections::{BTreeMap, HashMap};
@@ -46,6 +46,9 @@ pub struct Uses {
     pub uses: Vec<Use>,
     /// `file:line name` for each use that points into the repository but at no tracked file.
     pub unplaced: Vec<String>,
+    /// Rust files that a `mod name;` brings in, and the file it stands in. The map leaves these out: a module's head
+    /// naming its parts says nothing about who needs them.
+    pub declared: Vec<(String, String)>,
 }
 
 /// A folder with a manifest, by its path.
@@ -261,13 +264,22 @@ impl<'a> Project<'a> {
 
     /// Every use inside the repository, tests left out: a test may reach for anything.
     pub fn uses(&self) -> Uses {
+        self.uses_of(|file| !is_test(file))
+    }
+
+    pub fn uses_by_tests(&self) -> Uses {
+        self.uses_of(is_test)
+    }
+
+    fn uses_of(&self, wanted: impl Fn(&str) -> bool) -> Uses {
         let mut files = self.repo.with_extension(SCRIPTS);
         files.extend(self.repo.with_extension(&["rs", "py"]));
-        files.retain(|file| !is_test(file));
+        files.retain(|file| wanted(file));
         let mut all = Uses::default();
         for found in parallel(&files, |file| self.uses_in(file)) {
             all.uses.extend(found.uses);
             all.unplaced.extend(found.unplaced);
+            all.declared.extend(found.declared);
         }
         all.uses
             .sort_by(|a, b| (&a.from, a.line, &a.to).cmp(&(&b.from, b.line, &b.to)));
@@ -300,6 +312,19 @@ impl<'a> Project<'a> {
                 let target = self.rust_target(file, named, &paths, &declared);
                 add(named.at, target, false, &named.path.join("::"));
             }
+            for name in &declared {
+                let (last, inside) = name.split_last().expect("a name");
+                let named = Named {
+                    at: 0,
+                    inside: inside.to_vec(),
+                    path: vec!["self".to_string(), last.clone()],
+                };
+                if let Target::File(to) = self.rust_target(file, &named, &paths, &declared)
+                    && to != file
+                {
+                    found.declared.push((to, file.to_string()));
+                }
+            }
         } else if file.ends_with(".py") {
             for (at, dots, module, names) in python_imports(&text) {
                 for name in &names {
@@ -327,6 +352,96 @@ impl<'a> Project<'a> {
             }
         }
         found
+    }
+
+    /// The file a path means where `from` writes it as an import, or `None` when it leads nowhere known.
+    pub fn leads_to(&self, from: &str, path: &str) -> Option<String> {
+        let target = if from.ends_with(".py") {
+            self.python_target(from, 0, path, "")
+        } else if self.repo.known.contains(from) && is_source(from) && !from.ends_with(".rs") {
+            self.script_target(from, path)
+        } else {
+            return None;
+        };
+        match target {
+            Target::File(file) => Some(file),
+            Target::Outside | Target::Missing => None,
+        }
+    }
+
+    /// The path of a file from the folder of the package it is in.
+    pub fn inside_package<'f>(&self, file: &'f str) -> &'f str {
+        upwards(folder_of(file))
+            .find(|folder| {
+                self.packages
+                    .iter()
+                    .any(|package| package.folder == *folder)
+            })
+            .and_then(|folder| file.strip_prefix(folder)?.strip_prefix('/'))
+            .unwrap_or(file)
+    }
+
+    /// Nuxt, and the plugins that import Vue components by name, find files without any import. Expo's router reads `app`.
+    pub fn finds_files_itself(&self, file: &str) -> bool {
+        self.npm.values().any(|(folder, manifest)| {
+            let has = |name: &str| {
+                ["dependencies", "devDependencies"].iter().any(|list| {
+                    manifest
+                        .get(list)
+                        .is_some_and(|list| list.get(name).is_some())
+                })
+            };
+            upwards(folder_of(file)).any(|above| above == folder)
+                && (has("nuxt")
+                    || has("unplugin-vue-components")
+                    || has("unplugin-auto-import")
+                    || has("expo-router")
+                        && ["app/", "src/app/"]
+                            .iter()
+                            .any(|start| self.inside_package(file).starts_with(start)))
+        })
+    }
+
+    /// The `package.json` whose entries lead to this file, by itself or through a `*`. An entry often names the built
+    /// file, so `dist/a.js` stands for `src/a.ts` too.
+    pub fn manifest_naming(&self, file: &str) -> Option<String> {
+        let inside_any = |folder: &str| {
+            if folder.is_empty() {
+                Some(file)
+            } else {
+                file.strip_prefix(folder)?.strip_prefix('/')
+            }
+        };
+        self.npm.values().find_map(|(folder, manifest)| {
+            let inside = without_ending(inside_any(folder)?);
+            let mut entries = Vec::new();
+            for key in [
+                "exports", "main", "module", "browser", "types", "typings", "bin",
+            ] {
+                if let Some(value) = manifest.get(key) {
+                    value.texts(&mut entries);
+                }
+            }
+            let named = entries.iter().any(|entry| {
+                let entry = without_ending(entry.trim_start_matches("./"));
+                let mut rest = entry;
+                let mut guesses = vec![entry.to_string()];
+                while let Some((built, after)) = rest.split_once('/')
+                    && matches!(
+                        built,
+                        "dist" | "build" | "lib" | "out" | "esm" | "cjs" | "es"
+                    )
+                {
+                    rest = after;
+                    guesses.extend([format!("src/{rest}"), rest.to_string()]);
+                }
+                // A bare `*` would take in the settings and tests of the package as well.
+                guesses
+                    .iter()
+                    .any(|guess| guess != "*" && fill(guess, inside).is_some())
+            });
+            named.then(|| join(folder, "package.json"))
+        })
     }
 
     fn file_at(&self, path: &str) -> Option<String> {
@@ -644,6 +759,22 @@ enum Target {
     Outside,
     /// It points into the repository at a file that is not there.
     Missing,
+}
+
+/// A file name without the ending of a language this tool reads.
+pub fn stem_of(name: &str) -> &str {
+    match name.rsplit_once('.') {
+        Some((stem, "rs" | "py")) => stem,
+        Some((stem, ending)) if SCRIPTS.contains(&ending) => {
+            stem.strip_suffix(".d").unwrap_or(stem)
+        }
+        _ => name,
+    }
+}
+
+pub fn without_ending(path: &str) -> &str {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    &path[..path.len() - name.len() + stem_of(name).len()]
 }
 
 fn is_code(path: &str) -> bool {

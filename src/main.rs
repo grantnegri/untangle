@@ -13,6 +13,7 @@ mod report;
 mod reuse;
 mod script;
 mod text;
+mod users;
 
 use files::{Repo, SETTINGS};
 use imports::Project;
@@ -186,10 +187,12 @@ fn run(options: &Options) -> Result<bool, String> {
         }
         "copies" => {
             let found = copies::find(&repo, options.jscpd.as_deref(), alike)?;
+            let project = Project::read(&repo);
+            let users = users::read(&repo, &project, &project.uses(), &found);
             if options.json {
-                text.out = report::copies(&found);
+                text.out = report::copies(&found, &users);
             } else {
-                text.copies(&found);
+                text.copies(&found, &users);
             }
         }
         "layers" => passed = run_layers(&repo, options, &mut text)?,
@@ -256,11 +259,12 @@ fn run_report(repo: &Repo, options: &Options, alike: f64, text: &mut Text) -> Re
             names.join().expect(done),
         )
     });
+    let users = users::read(repo, &project, &uses, copies.as_deref().unwrap_or_default());
     let maps = layers::maps(repo, &project.packages, &uses);
     let check = (!repo.settings.layers.is_empty()).then(|| layers::check(repo, &uses));
     text.components_line(&components);
     match &copies {
-        Ok(copies) => text.copies_line(copies),
+        Ok(copies) => text.copies_line(copies, &users),
         // The other three need nothing from outside, so they are still worth having.
         Err(error) => {
             let error: Vec<&str> = error.lines().collect();
@@ -271,7 +275,7 @@ fn run_report(repo: &Repo, options: &Options, alike: f64, text: &mut Text) -> Re
     text.names_line(&names);
     let page = report::page(
         repo,
-        copies.as_deref(),
+        copies.as_deref().map(|copies| (copies, &users)),
         &components,
         &maps,
         check.as_ref(),

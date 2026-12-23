@@ -335,17 +335,22 @@ function copies() {
     const alike = group => (group.kind === 'edited' ? `edited, ${alikeness(group.least)}` : group.kind) + fine(group)
     const pairs = files.filter(pair => has(text, pair.files)), widest = Math.max(1, ...pairs.map(pair => pair.lines))
     const inBoth = pair => families.filter(group => !group.apart && pair.files.every(file => group.places.some(place => place.file === file))).sort((a, b) => b.removable - a.removable)
+    // Known for whole files only, so it names the file and not the function.
+    const marked = place => at(place) + (place.unimported ? `  (nothing imports this file)` : '')
+    const idle = group => [...new Set(group.places.filter(place => place.unimported).map(place => place.file))]
+    const unused = group => idle(group).length ? `. Nothing imports ${idle(group).join(', ')}` : ''
+    const ask = marks => marks.length ? `\n\nNo import of ${marks.map(file => `\`${file}\``).join(', ')} was found. That is known for the whole file, not for this function. Check first whether it is used some other way: started by hand, named in a settings file, or loaded by a framework. If nothing uses it, deleting it may be the whole fix.` : ''
     const together = pairs.length ? [el('h2', {}, 'Files that hold several of the same functions', el('small', {}, 'often one file that was copied whole')),
-      rows(pairs, pair => row(pair.lines.toLocaleString(), pair.lines === 1 ? 'line' : 'lines', part(pair.lines / widest), pair.files.join(' and '), `${plural(pair.functions, 'function')} in both`, () => {
+      rows(pairs, pair => row(pair.lines.toLocaleString(), pair.lines === 1 ? 'line' : 'lines', part(pair.lines / widest), pair.files.join(' and '), `${plural(pair.functions, 'function')} in both${pair.unimported.length ? `. Nothing imports ${pair.unimported.join(', ')}` : ''}`, () => {
         const shown = inBoth(pair), here = group => pair.files.map(file => group.places.find(place => place.file === file))
         const lines = group => here(group)[0].endLine + 1 - here(group)[0].line, longest = Math.max(...shown.map(lines))
         return [...shown.map(group => row(lines(group), lines(group) === 1 ? 'line' : 'lines', part(lines(group) / longest), group.name, alike(group), () => compare(here(group), at))),
-          task(`These two files hold ${shown.length} of the same functions:\n${pair.files.map(file => `- ${file}`).join('\n')}\n\nCompare the whole files, with the functions in the same order. Look for a change that reached only one of them, and say whether that was on purpose. If a change to one should always be made to the other, move what they share to one place both can reach and delete the copies. If they must stay apart, say why. Run the tests that cover both.`)]
+          task(`These two files hold ${shown.length} of the same functions:\n${pair.files.map(file => `- ${file}`).join('\n')}${ask(pair.unimported)}\n\nCompare the whole files, with the functions in the same order. Look for a change that reached only one of them, and say whether that was on purpose. If a change to one should always be made to the other, move what they share to one place both can reach and delete the copies. If they must stay apart, say why. Run the tests that cover both.`)]
       }), '', 5), el('h2', {}, 'Each function')] : []
     return [...together, rows(kept, group => row(group.removable.toLocaleString(), group.removable === 1 ? 'line' : 'lines', part(group.removable / most), group.name,
-      `${plural(group.places.length, 'copy', 'copies')} in ${plural(fileCount(group.places), 'file')}, ${alike(group)}: ${at(group.places[0])} and ${group.places.length - 1} more`, () => [
-        ...compare(group.places, at),
-        task(`\`${group.name}\` is written ${group.places.length} times (${alike(group)}):\n${listed(group.places)}\n\nFirst decide whether a change to one should always be made to the others. If so, keep one in the lowest place all callers can reach, turn what really differs into parameters, and switch every caller. Where the copies differ, work out whether that is on purpose or a fix the others missed, and say which. If they only look alike, leave them and say why. Run the tests that cover the callers.`),
+      `${plural(group.places.length, 'copy', 'copies')} in ${plural(fileCount(group.places), 'file')}, ${alike(group)}: ${at(group.places[0])} and ${group.places.length - 1} more${unused(group)}`, () => [
+        ...compare(group.places, marked),
+        task(`\`${group.name}\` is written ${group.places.length} times (${alike(group)}):\n${listed(group.places)}${ask(idle(group))}\n\n${idle(group).length ? 'If it stays, decide' : 'First decide'} whether a change to one should always be made to the others. If so, keep one in the lowest place all callers can reach, turn what really differs into parameters, and switch every caller. Where the copies differ, work out whether that is on purpose or a fix the others missed, and say which. If they only look alike, leave them and say why. Run the tests that cover the callers.`),
       ]), 'Nothing here matches the filter.')]
   })
 }

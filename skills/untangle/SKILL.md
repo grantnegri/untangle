@@ -43,10 +43,15 @@ Merging the wrong things costs more than a copy. If the shared version would nee
 
 `files` lists pairs of files with several functions in common, and `families` lists each function.
 
-1. Start with `files`. Two files that share many functions are often one file copied whole, so diff the whole files: a function that drifted too far to be listed still shows there. Then search the repository for the function's name, which finds versions that were rewritten.
-2. Diff the copies. In an `edited` family, explain every difference: on purpose, or a fix that one copy missed? A missed fix is a bug even where the copies must stay apart. Carry it over with its test if you were asked to fix things, and report it either way. In a `same shape` family, compare the values too: `5.0` in one and `14.0` in the other may be the whole point.
-3. Keep one copy in the lowest place every caller can already reach. If that place does not exist, or the merge would make two packages depend on each other, leave the copies apart and say what a shared place would take.
-4. Turn real differences into parameters, switch every caller, delete the rest, and run the tests that cover the callers.
+1. Look at the copies with `unimported: true` first. No file imports the file they are in, and another copy would be left, so deleting one side may be the whole fix. Settle that before asking whether the copies must change together:
+   - Check that the file is really unused. Search the whole repository for its name and its exported names, settings, scripts, CI and docs included. Look for folders that are loaded as a whole and for names put together at run time, and see whether it is published for others to import. `git log -- FILE` often shows what replaced it, or that it is new and not wired up yet.
+   - If it is unused, compare it with the copy that stays, so a fix that only the unused one has is not lost. Then propose deleting it, and delete it if you were asked to clean up.
+   - If it is used after all, or you can't tell, treat it like any other copy and say what you found.
+   - The mark covers the whole file. A used file can still hold one function nobody calls, and that is not marked. `importedBy: 0` without the mark has its reason beside it: `maybeLoaded` says how the file may run, and `importedByTests` above 0 means either a test helper or code that only its test keeps alive. `null` means imports in that language are not read.
+2. Then take `files`. Two files that share many functions are often one file copied whole, so diff the whole files: a function that drifted too far to be listed still shows there. Then search the repository for the function's name, which finds versions that were rewritten.
+3. Diff the copies. In an `edited` family, explain every difference: on purpose, or a fix that one copy missed? A missed fix is a bug even where the copies must stay apart. Carry it over with its test if you were asked to fix things, and report it either way. In a `same shape` family, compare the values too: `5.0` in one and `14.0` in the other may be the whole point.
+4. Keep one copy in the lowest place every caller can already reach. If that place does not exist, or the merge would make two packages depend on each other, leave the copies apart and say what a shared place would take.
+5. Turn real differences into parameters, switch every caller, delete the rest, and run the tests that cover the callers.
 
 A short function with one changed line can fall below the default. Use `--alike 0.7` to look for those; expect more noise.
 

@@ -6,6 +6,7 @@ use crate::imports::Uses;
 use crate::layers::{Check, Edge, Map};
 use crate::names::{Missing, Names};
 use crate::reuse::Reuse;
+use crate::users::Users;
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
@@ -150,7 +151,7 @@ impl Text {
         );
     }
 
-    pub fn copies_line(&mut self, found: &[Copies]) {
+    pub fn copies_line(&mut self, found: &[Copies], users: &Users) {
         let real = || found.iter().filter(|group| group.apart.is_none());
         let removable: usize = real().map(|group| group.removable).sum();
         let count = |kind| real().filter(|group| group.kind == kind).count();
@@ -163,21 +164,33 @@ impl Text {
             count(Kind::Edited),
             found.len() - real().count(),
         ));
+        let idle = real()
+            .filter(|group| !users.idle(group.files()).is_empty())
+            .count();
+        if idle > 0 {
+            self.line(&format!(
+                "  In {idle} of them a copy is in a file that nothing imports, so deleting it may be the fix. Check that first"
+            ));
+        }
     }
 
-    pub fn copies(&mut self, found: &[Copies]) {
-        self.copies_line(found);
+    pub fn copies(&mut self, found: &[Copies], users: &Users) {
+        self.copies_line(found, users);
         let shared = copies::shared(found);
         if !shared.is_empty() {
             self.heading("Files that hold several of the same functions");
         }
         self.list(&shared, |page, pair| {
             let [a, b] = &pair.files;
+            let idle = users.idle(pair.files.iter().map(String::as_str));
             page.line(&format!(
                 "  {} in {}  {a} and {b}",
                 plural(pair.lines, "line"),
                 plural(pair.functions, "function")
             ));
+            for file in idle {
+                page.line(&format!("      {file}  nothing imports this file"));
+            }
         });
         if !found.is_empty() {
             self.heading("Each function");
@@ -196,8 +209,14 @@ impl Text {
                 group.kind.label(),
                 often_fine(group.apart),
             ));
+            let idle = users.idle(group.files());
             page.places(&group.places, |place| {
-                format!("{}:{}", place.file, place.line)
+                let why = if idle.contains(place.file.as_str()) {
+                    "  nothing imports this file"
+                } else {
+                    ""
+                };
+                format!("{}:{}{why}", place.file, place.line)
             });
         });
     }

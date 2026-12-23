@@ -64,6 +64,12 @@ pub struct Copies {
     pub places: Vec<Function>,
 }
 
+impl Copies {
+    pub fn files(&self) -> impl Iterator<Item = &str> {
+        self.places.iter().map(|place| place.file.as_str())
+    }
+}
+
 /// Two files that hold several of the same functions: often one file that was copied whole.
 #[derive(Debug)]
 pub struct Shared {

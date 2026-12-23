@@ -80,6 +80,8 @@ These are the two functions in the picture above. The page shows them side by si
 
 Files that hold several of the same functions are listed first, as a pair. That is often one file that was copied whole.
 
+A copy is marked `nothing imports this file` when that is so and another copy would be left. Deleting it may then be a better fix than merging. The mark is about the whole file, not the one function, and it is a reason to check, not proof. Files that look like entry points, are named in settings, or may be loaded by a framework or a computed name are not marked. It covers TypeScript, JavaScript, Rust and Python. To find unused code in general, use [knip](https://knip.dev).
+
 [jscpd](https://github.com/kucherenko/jscpd) compares the functions, in 15 languages. `untangle` runs a pinned version, groups its pairs into families, and sorts them by how many lines would go.
 
 ### Parts That Depend on Each Other Both Ways
@@ -162,6 +164,7 @@ What it leaves out or can't see:
 - Copies that are usually fine are listed apart and marked "often fine": one short expression, a drawing, versions of one file, and templates that each stand alone.
 - Two functions that do the same job in different ways are not found.
 - One changed line weighs a lot in a short function, and can push it below the default. `--alike 0.7` looks lower and finds more, with more noise.
+- A copy in a file that only another unused file imports is not marked. Nor is one in a file whose other functions are used.
 - Vue and Svelte templates are not compared as components.
 
 ## Where to Read Next

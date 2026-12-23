@@ -7,6 +7,7 @@ use crate::json::{list, quote};
 use crate::layers::{Check, Map};
 use crate::names::Names;
 use crate::reuse::{Place, Reuse};
+use crate::users::Users;
 use std::collections::BTreeMap;
 
 fn place(place: &Place) -> String {
@@ -56,17 +57,20 @@ pub fn components(found: &Reuse) -> String {
     )
 }
 
-pub fn copies(found: &[Copies]) -> String {
+pub fn copies(found: &[Copies], users: &Users) -> String {
     let shared = copies::shared(found);
     let files = shared.iter().map(|pair| {
+        let idle = users.idle(pair.files.iter().map(String::as_str));
         format!(
-            "{{\"files\":{},\"functions\":{},\"lines\":{}}}",
+            "{{\"files\":{},\"functions\":{},\"lines\":{},\"unimported\":{}}}",
             list(pair.files.iter().map(|file| quote(file))),
             pair.functions,
-            pair.lines
+            pair.lines,
+            list(idle.iter().map(|file| quote(file)))
         )
     });
     let families = list(found.iter().map(|group| {
+        let idle = users.idle(group.files());
         format!(
             "{{\"name\":{},\"kind\":{},\"apart\":{},\"least\":{:.3},\"removable\":{},\"spread\":{},\"places\":{}}}",
             quote(&group.name),
@@ -75,12 +79,20 @@ pub fn copies(found: &[Copies]) -> String {
             group.least,
             group.removable,
             group.spread,
-            list(group.places.iter().map(|function| format!(
-                "{{\"file\":{},\"line\":{},\"endLine\":{}}}",
-                quote(&function.file),
-                function.line,
-                function.end_line
-            )))
+            list(group.places.iter().map(|function| {
+                let users = users.of(&function.file);
+                let count = |count: Option<usize>| count.map_or("null".to_string(), |count| count.to_string());
+                format!(
+                    "{{\"file\":{},\"line\":{},\"endLine\":{},\"unimported\":{},\"importedBy\":{},\"importedByTests\":{},\"maybeLoaded\":{}}}",
+                    quote(&function.file),
+                    function.line,
+                    function.end_line,
+                    idle.contains(function.file.as_str()),
+                    count(users.map(|users| users.importers)),
+                    count(users.map(|users| users.tests)),
+                    reason(users.and_then(|users| users.loaded.as_deref()))
+                )
+            }))
         )
     }));
     format!("{{\"files\":{},\"families\":{families}}}", list(files))
@@ -169,7 +181,7 @@ pub fn names(found: &Names) -> String {
 /// The page, with the findings and the source lines they point at written into it. It loads nothing.
 pub fn page(
     repo: &Repo,
-    found: Result<&[Copies], &String>,
+    found: Result<(&[Copies], &Users), &String>,
     reuse: &Reuse,
     maps: &[Map],
     check: Option<&Check>,
@@ -177,7 +189,7 @@ pub fn page(
     missing: &Names,
 ) -> String {
     let mut wanted: BTreeMap<&str, Vec<(usize, usize)>> = BTreeMap::new();
-    let groups = found.iter().flat_map(|groups| groups.iter());
+    let groups = found.iter().flat_map(|(groups, _)| groups.iter());
     for function in groups.flat_map(|group| &group.places) {
         wanted
             .entry(&function.file)
@@ -217,7 +229,7 @@ pub fn page(
         "{{\"repo\":{},\"components\":{},\"copies\":{},\"copiesError\":{},\"layers\":{},\"names\":{},\"source\":{{{}}}}}",
         quote(&name),
         components(reuse),
-        found.map_or("null".to_string(), copies),
+        found.map_or("null".to_string(), |(found, users)| copies(found, users)),
         found.err().map_or("null".to_string(), |error| quote(error)),
         layers(maps, check, uses),
         names(missing),

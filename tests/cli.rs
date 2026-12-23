@@ -364,6 +364,197 @@ fn copies_and_the_page_use_the_report_jscpd_writes() {
     );
 }
 
+/// A jscpd that reports one function, on the first three lines of each of these files.
+#[cfg(unix)]
+fn jscpd_that_finds(repo: &Repo, families: &[&[&str]]) -> (Repo, String) {
+    use std::os::unix::fs::PermissionsExt;
+    let side = |file: &str| format!("{{:file \"{file}\", :start-line 1, :end-line 3}}");
+    let mut pairs = String::new();
+    for files in families {
+        for (at, a) in files.iter().enumerate() {
+            for b in &files[at + 1..] {
+                pairs += &format!("{{:score 1.0 :left {} :right {}}}", side(a), side(b));
+            }
+        }
+    }
+    let tools = Repo(repo.0.with_extension("tools"));
+    fs::create_dir_all(&tools.0).unwrap();
+    fs::write(
+        tools.0.join("report.edn"),
+        format!("{{:candidates [{pairs}]}}"),
+    )
+    .unwrap();
+    let jscpd = tools.0.join("jscpd");
+    fs::write(&jscpd, "#!/bin/sh\nwhile [ \"$1\" != --output ]; do shift; done\ncp \"$(dirname \"$0\")/report.edn\" \"$2/jscpd-report.edn\"\n").unwrap();
+    fs::set_permissions(&jscpd, fs::Permissions::from_mode(0o755)).unwrap();
+    let jscpd = jscpd.to_str().unwrap().to_string();
+    (tools, jscpd)
+}
+
+const TOTAL: &str = "export function total(x) {\n  return x\n}\n";
+
+#[cfg(unix)]
+#[test]
+fn a_copy_is_marked_when_nothing_imports_its_file() {
+    let repo = Repo::new(&[
+        ("src/used.ts", TOTAL),
+        ("src/left.ts", TOTAL),
+        ("src/tested.ts", TOTAL),
+        ("src/page.ts", "import { total } from './used'\n"),
+        ("src/tested.test.ts", "import { total } from './tested'\n"),
+        // Prose that names the file does not use it.
+        ("README.md", "See src/left.ts\n"),
+        // Nothing imports either of these, so there is no side to keep.
+        ("src/one.ts", TOTAL),
+        ("src/two.ts", TOTAL),
+        ("lib/A.java", TOTAL),
+        ("lib/B.java", TOTAL),
+    ]);
+    let (_tools, jscpd) = jscpd_that_finds(
+        &repo,
+        &[
+            &["src/used.ts", "src/left.ts", "src/tested.ts"],
+            &["src/one.ts", "src/two.ts"],
+            &["lib/A.java", "lib/B.java"],
+        ],
+    );
+    let (status, text) = repo.run(&["copies", "--jscpd", &jscpd]);
+    assert_eq!(status, 0, "{text}");
+    for line in [
+        "In 1 of them a copy is in a file that nothing imports",
+        "src/left.ts:1  nothing imports this file\n",
+        "src/tested.ts:1\n",
+        "src/used.ts:1\n",
+        "src/one.ts:1\n",
+        "lib/A.java:1\n",
+    ] {
+        assert!(text.contains(line), "{line}\n{text}");
+    }
+    let (_, json) = repo.run(&["copies", "--json", "--jscpd", &jscpd]);
+    for part in [
+        "\"file\":\"src/left.ts\",\"line\":1,\"endLine\":3,\"unimported\":true,\"importedBy\":0,\"importedByTests\":0,\"maybeLoaded\":null",
+        "\"file\":\"src/used.ts\",\"line\":1,\"endLine\":3,\"unimported\":false,\"importedBy\":1",
+        "\"file\":\"src/one.ts\",\"line\":1,\"endLine\":3,\"unimported\":false,\"importedBy\":0",
+        // Java's imports are not read, so nothing is known.
+        "\"file\":\"lib/A.java\",\"line\":1,\"endLine\":3,\"unimported\":false,\"importedBy\":null",
+    ] {
+        assert!(json.contains(part), "{part}\n{json}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_runs_without_an_import_is_not_marked() {
+    let loaded = [
+        ("app/src/main.ts", TOTAL),
+        ("app/src/settings.ts", TOTAL),
+        ("app/src/aliased.ts", TOTAL),
+        ("app/src/lib/deep.ts", TOTAL),
+        ("app/src/langs/en.ts", TOTAL),
+        ("app/src/entries/public.ts", TOTAL),
+        ("app/src/routes/about.ts", TOTAL),
+        (
+            "app/tools/run.ts",
+            "#!/usr/bin/env node\nexport function total(x) {\n  return x }\n",
+        ),
+        (
+            "app/tools/by_hand.ts",
+            "function total(x) {\n  return x\n}\ntotal(1)\n",
+        ),
+        ("app/tools/explained.ts", TOTAL),
+        ("starter/src/card.ts", TOTAL),
+        ("app/src/keys.ios.ts", TOTAL),
+        ("app/src/keys.tv.ts", TOTAL),
+        ("jobs/clean.py", "def total(x):\n  y = x\n  return y\n"),
+        ("jobs/plugins/a.py", "def total(x):\n  y = x\n  return y\n"),
+        (
+            "jobs/alone.py",
+            "def total(x):\n  y = x\n  return y\nif __name__ == '__main__':\n  total(1)\n",
+        ),
+        ("crate/src/declared.rs", "pub fn total() {\n\n}\n"),
+    ];
+    let around = [
+        (
+            "app/package.json",
+            "{\"name\":\"app\",\"exports\":{\"./*\":\"./dist/entries/*.js\"}}",
+        ),
+        (
+            "app/index.html",
+            "<script src=\"/src/settings.ts\"></script>\n",
+        ),
+        // An alias that only the bundler knows.
+        ("app/src/a.astro", "import { total } from '~/lib/deep'\n"),
+        ("app/src/b.ts", "import { total } from '@src/aliased'\n"),
+        (
+            "app/src/i18n.ts",
+            "export const load = name => import(`./langs/${name}.ts`)\n",
+        ),
+        (
+            "app/README.md",
+            "Run `node tools/explained.ts`. src/left.ts is old.\n",
+        ),
+        ("deploy/jobs.yaml", "run: jobs.clean:total\n"),
+        (
+            "jobs/load.py",
+            "import importlib\nimportlib.import_module(f\"jobs.plugins.{name}\")\n",
+        ),
+        ("crate/Cargo.toml", "[package]\nname = \"krate\"\n"),
+        ("crate/src/lib.rs", "mod declared;\n"),
+        ("app/src/used.ts", TOTAL),
+        ("app/src/c.ts", "import './used'\n"),
+        ("app/src/left.ts", TOTAL),
+    ];
+    let repo = Repo::new(&[&loaded[..], &around[..]].concat());
+    let mut files: Vec<&str> = loaded.iter().map(|(file, _)| *file).collect();
+    files.extend(["app/src/used.ts", "app/src/left.ts"]);
+    let (_tools, jscpd) = jscpd_that_finds(&repo, &[&files]);
+    let (_, text) = repo.run(&["copies", "--all", "--jscpd", &jscpd]);
+    let marked: Vec<&str> = text
+        .lines()
+        .filter(|line| line.contains("nothing imports this file"))
+        .collect();
+    assert_eq!(marked.len(), 1, "{text}");
+    assert!(marked[0].contains("app/src/left.ts"), "{text}");
+}
+
+/// Copied folders end in the same paths, so what names one must not stand for the other.
+#[cfg(unix)]
+#[test]
+fn an_import_of_one_copy_does_not_count_for_its_twin() {
+    let repo = Repo::new(&[
+        ("a/package.json", "{\"name\":\"a\"}"),
+        (
+            "a/tsconfig.json",
+            "{\"compilerOptions\":{\"paths\":{\"@/*\":[\"./src/*\"]}}}",
+        ),
+        ("a/src/lib/money.ts", TOTAL),
+        ("a/src/page.ts", "import { total } from '@/lib/money'\n"),
+        ("a/src/near.ts", "import { total } from './lib/money'\n"),
+        ("b/package.json", "{\"name\":\"b\"}"),
+        ("b/src/lib/money.ts", TOTAL),
+        ("p/jobs/clean.py", TOTAL),
+        ("p/run.py", "from jobs.clean import total\n"),
+        ("q/jobs/clean.py", TOTAL),
+    ]);
+    let (_tools, jscpd) = jscpd_that_finds(
+        &repo,
+        &[
+            &["a/src/lib/money.ts", "b/src/lib/money.ts"],
+            &["p/jobs/clean.py", "q/jobs/clean.py"],
+        ],
+    );
+    let (_, text) = repo.run(&["copies", "--jscpd", &jscpd]);
+    for (file, marked) in [
+        ("a/src/lib/money.ts", false),
+        ("b/src/lib/money.ts", true),
+        ("p/jobs/clean.py", false),
+        ("q/jobs/clean.py", true),
+    ] {
+        let line = format!("{file}:1  nothing imports this file");
+        assert_eq!(text.contains(&line), marked, "{file}\n{text}");
+    }
+}
+
 #[test]
 fn a_wrong_option_says_what_is_right() {
     let repo = Repo::new(&[("a.ts", "")]);
