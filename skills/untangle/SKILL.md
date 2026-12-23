@@ -11,7 +11,7 @@ If the command is missing, ask before installing it: `cargo install --git https:
 
 ## Start with what the person wants
 
-- **They want to see the state of the code:** run `untangle`, give them the page it writes, and name the two or three components or copies you would start with and why. Bring up layers only if they asked or a merge depends on them. Change nothing.
+- **They want to see the state of the code:** run `untangle`, give them the page it writes, and name the two or three components or copies you would start with and why, after reading them. Bring up layers only if they asked or a merge depends on them. Change nothing.
 - **They ask about one kind of problem, or several in order:** run those commands with `--json` and follow their sections below. The page is not needed.
 - **They want something built on screen, or ask whether a component for it exists:** follow "Before you build any UI".
 - **They ask which components could be combined:** follow "Which components could be one".
@@ -35,7 +35,7 @@ Merging the wrong things costs more than a copy. If the shared version would nee
 
 ## Components: `untangle components --json`
 
-`repeated` lists the same markup in several places. `whole` marks a place that is everything its component draws, so that component can go. `sameName` lists components that share a name but not their markup, private ones among them, with `props`, `draws` and `usedIn` for each. `onePackage` is false when each is in another package, so merging them needs a place both can reach. A shared name is only a reason to look: read them, and ask what each is to the person at the screen.
+`repeated` lists the same markup in several places. `whole` marks a place that is everything its component draws, so that component can go. `sameName` lists components that share a name but not their markup, private ones among them, with `props`, `draws` and `usedIn` for each. `onePackage` is false when each is in another package, so merging them needs a place both can reach. `sameNameFolders` lists folders that share many component names, often a kit that was copied whole: look at the folders, and report each set as one finding or none. A shared name is only a reason to look: read them, and ask what each is to the person at the screen.
 
 1. Search for an existing component first, under other names too. Read its props, variants and the classes it adds before you use it. If there is none, make one where the design system lives, and pass in what differs. Prefer `children` and a few props to one flag per screen.
 2. Replace every place in the finding, not only the first two, and delete what is no longer used.
@@ -72,6 +72,8 @@ Markup can differ and look the same on the screen, or match and do different job
 5. **Show each sure suggestion** with the places, what differs, what to use instead, what you could not check, and the pictures if there are any. Mark which parts you saw and which you read from code, and name the components that never showed up on a screen. Change nothing until told to.
 
 ## Functions: `untangle copies --json`
+
+This is a list of candidates, not of findings: many are built alike and have nothing to share. **Read every copy before you report it, and report only those you are sure of,** where you can say in one sentence what job they share and why they must change together. Look closer at the unsure ones, or leave them out and say how many.
 
 `files` lists pairs of files with several functions in common, and `families` lists each function.
 
