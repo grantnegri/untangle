@@ -33,7 +33,7 @@ Merging the wrong things costs more than a copy. If the shared version would nee
 
 ## Components: `untangle components --json`
 
-`repeated` lists the same markup in several places. `whole` marks a place that is everything its component draws, so that component can go.
+`repeated` lists the same markup in several places. `whole` marks a place that is everything its component draws, so that component can go. `sameName` lists components that share a name but not their markup, private ones among them, with `props`, `draws` and `usedIn` for each. `onePackage` is false when each is in another package, so merging them needs a place both can reach. A shared name is only a reason to look: read them, and ask what each is to the person at the screen.
 
 1. Search for an existing component first, under other names too. Read its props, variants and the classes it adds before you use it. If there is none, make one where the design system lives, and pass in what differs. Prefer `children` and a few props to one flag per screen.
 2. Replace every place in the finding, not only the first two, and delete what is no longer used.
@@ -56,13 +56,14 @@ Do this in any task that adds something to a screen. The person may not know tha
 
 Markup can differ and look the same on the screen, or match and do different jobs. So find candidates in the outlines, look at them, and then read them.
 
-1. **Find candidates.** Read `untangle inventory --components --all` and group components by what they are to a person: boxes that open, rows in a list, badges, empty states, headers. Similar `draws`, similar `props` and different names are the signs. Add the groups from `untangle components --json`. Pick a few groups to look at, those used in most files first, and not the whole list.
+1. **Find candidates.** Read `untangle inventory --components --all` and group components by what they are to a person: boxes that open, rows in a list, badges, empty states, headers. Similar `draws`, similar `props` and different names are the signs. Keep the private ones (`exported: false`) in: they are most of what gets written twice. Add the groups from `untangle components --json`, `sameName` too. Pick a few groups to look at, those used in most files first, and not the whole list.
 2. **Draw only those.** Use what the project already has: its Storybook or other preview pages, or its running app. Ask before you install anything or run the project's code, also when a preview is already set up. Don't add files to the repository for this.
    - Take the pictures with your own browser tool if you have one. If not, use one the project already has, such as Playwright. If there is neither, compare from the code and say so.
    - Give each the same content, width and theme where you can, and picture the states that matter: open, focused, disabled, empty, loading, error.
-   - If one can't be drawn by itself, because it needs data or a sign-in, say so and judge it from the code. Never describe how something looks that you did not see. Don't use real accounts or real people's data to get a picture.
+   - Look at the screen it appears on too, not only at the component alone. `usedAt` leads to that screen: follow it upwards until you reach a page or a story you can open, and open menus or tabs on the way if it sits behind one. Most components, private ones above all, have no preview of their own, so this is often the only picture there is. It also shows two versions of one thing side by side, and what is around each.
+   - If you can't reach it that way either, because it needs data or a sign-in, say so and judge it from the code. Never describe how something looks that you did not see. Don't use real accounts or real people's data to get a picture.
 3. **Look at them side by side,** and sort each group: these could be one, this one should use that existing component, or these only look alike.
-4. **Then read them.** Looking the same is not enough. Compare props, states, keyboard use, focus, labels for screen readers, and small screens. See in `git log` who changes each and why, and ask the question from the top of this page. A difference in keyboard or focus behaviour is often a fault in one of them: report it, whether or not they are merged.
+4. **Then read them.** Looking the same is not enough: a row of filters and a row of links can look alike and work differently. Example data in a preview can also mislead, so check in the app's code how each is really used. Compare props, states, keyboard use, focus, labels for screen readers, and small screens. See in `git log` who changes each and why, and ask the question from the top of this page. A difference in keyboard or focus behaviour is often a fault in one of them: report it, whether or not they are merged.
 5. **Show each suggestion** with the pictures, the places, what differs, what to use instead, and what you could not check. Mark which parts you saw and which you read from code. Change nothing until told to.
 
 ## Functions: `untangle copies --json`
