@@ -1061,6 +1061,27 @@ fn a_component_says_what_it_draws_what_it_takes_and_who_uses_it() {
 }
 
 #[test]
+fn a_long_outline_is_cut_short_only_without_all() {
+    let rows: String = (0..30).map(|n| format!("<Row{n} />")).collect();
+    let props: Vec<String> = (0..30).map(|n| format!("prop{n}")).collect();
+    let long = format!(
+        "export const Long = ({{ {} }}) => <div>{rows}</div>\n",
+        props.join(", ")
+    );
+    let repo = Repo::new(&[("src/a.tsx", &long)]);
+    let (_, text) = repo.run(&["inventory", "--components"]);
+    assert!(
+        text.contains("--all has all of it") && !text.contains("Row29") && !text.contains("prop29"),
+        "{text}"
+    );
+    let (_, text) = repo.run(&["inventory", "--components", "--all"]);
+    assert!(
+        text.contains("Row29") && text.contains("prop29") && !text.contains('…'),
+        "{text}"
+    );
+}
+
+#[test]
 fn the_inventory_lists_functions_and_says_which_are_exported() {
     let repo = Repo::new(&[
         (

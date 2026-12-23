@@ -14,16 +14,16 @@ use std::cmp::Reverse;
 /// An author's choice: about a screen of findings. `--all` lists the rest.
 const SHOWN: usize = 15;
 
-/// Author's choices, so that a component takes a line. The JSON has all of it.
+/// Author's choices, so that a component takes a line. `--all` and the JSON have all of it.
 const PROPS: usize = 80;
 const DRAWS: usize = 100;
 
-fn short(text: &str, wide: usize) -> String {
-    let mut cut: String = text.chars().take(wide).collect();
-    if cut.len() < text.len() {
-        cut.push('…');
+/// The start of a long text, with `…` for the rest, unless everything was asked for.
+fn short(text: &str, wide: usize, all: bool) -> String {
+    match text.char_indices().nth(wide) {
+        Some((end, _)) if !all => format!("{}…", &text[..end]),
+        _ => text.to_string(),
     }
-    cut
 }
 
 pub struct Text {
@@ -179,6 +179,7 @@ impl Text {
         if !named.groups.is_empty() {
             self.heading("The same name for different components");
         }
+        let all = self.all;
         self.list(&named.groups, |page, group| {
             page.line(&format!(
                 "  {} × {}{}",
@@ -189,7 +190,12 @@ impl Text {
             page.places(&group.places, |&at| {
                 let entry = &named.inventory.entries[at];
                 let draws = named.parts[at].as_ref().map_or("", |part| &part.draws);
-                format!("{}:{}  {}", entry.file, entry.line, short(draws, DRAWS))
+                format!(
+                    "{}:{}  {}",
+                    entry.file,
+                    entry.line,
+                    short(draws, DRAWS, all)
+                )
             });
         });
     }
@@ -482,16 +488,20 @@ impl Text {
             .filter_map(|(entry, part)| Some((entry, part.as_ref()?)))
             .collect();
         let files: Vec<&[(&Entry, &Part)]> = known.chunk_by(|a, b| a.0.file == b.0.file).collect();
+        let all = self.all;
         self.line(&format!(
-            "Components: {} in {}. Each line has the props, how many files use it, and what it draws: `a>(b+c)` is an `a` around a `b` and a `c`",
+            "Components: {} in {}. Each line has the props, how many files use it, and what it draws: `a>(b+c)` is an `a` around a `b` and a `c`{}",
             known.len(),
             plural(files.len(), "file"),
+            if all { "" } else { ". `…` marks a line cut short; --all has all of it" }
         ));
         self.list(&files, |page, known| {
             page.heading(&known[0].0.file);
             for (entry, part) in *known {
                 let doc = entry.doc.as_deref().and_then(|doc| doc.lines().next());
-                let doc = doc.map_or(String::new(), |doc| format!("  # {}", short(doc, DRAWS)));
+                let doc = doc.map_or(String::new(), |doc| {
+                    format!("  # {}", short(doc, DRAWS, all))
+                });
                 let export = if entry.exported { "export " } else { "" };
                 let props = part
                     .props
@@ -506,9 +516,9 @@ impl Text {
                     "  {}  {export}{}({})  {}  {}{doc}",
                     entry.line,
                     entry.name,
-                    short(&props, PROPS),
+                    short(&props, PROPS, all),
                     plural(part.used_in, "file"),
-                    short(draws, DRAWS),
+                    short(draws, DRAWS, all),
                 ));
             }
         });
