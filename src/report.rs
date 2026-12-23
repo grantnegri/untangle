@@ -85,15 +85,23 @@ pub fn components(found: &Reuse, named: &Named) -> String {
             list(group.places.iter().map(|&at| namesake(named, at)))
         )
     });
+    let sets = named.sets.iter().map(|set| {
+        format!(
+            "{{\"folders\":{},\"names\":{}}}",
+            list(set.folders.iter().map(|folder| quote(folder))),
+            list(set.names.iter().map(|name| quote(name)))
+        )
+    });
     // `null` says that nobody looked.
     let bypassed = found.bypassed.as_ref();
     let bypassed = bypassed.map_or("null".to_string(), |found| list(found.iter().map(item)));
     format!(
-        "{{\"files\":{},\"elements\":{},\"repeated\":{},\"sameName\":{},\"bypassed\":{}}}",
+        "{{\"files\":{},\"elements\":{},\"repeated\":{},\"sameName\":{},\"sameNameFolders\":{},\"bypassed\":{}}}",
         found.files,
         found.elements,
         list(repeated),
         list(same_name),
+        list(sets),
         bypassed
     )
 }

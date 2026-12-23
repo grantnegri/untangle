@@ -3,7 +3,8 @@
 //! The rules come from reading a sample of findings by hand (EVALUATION.md): most findings that only looked alike to a
 //! machine fitted one of them.
 
-use crate::body::inside;
+use crate::body::{inside, strings_apart};
+use crate::inventory::{Lang, past};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// An author's choice: two elements alike are a label in a box, which is too little to share.
@@ -52,6 +53,28 @@ fn project_to_copy<'a>(file: &'a str, known: &BTreeSet<String>) -> Option<&'a st
         start = slash + 1;
     }
     None
+}
+
+/// Why copies of a function may have to stay copies when all but one of them only show how something is used. An example
+/// is there to be read by itself, and a starter becomes its solution by being written again.
+pub fn by_example(files: &[&str]) -> Option<&'static str> {
+    const WORDS: &[&str] = &[
+        "demo",
+        "demos",
+        "example",
+        "examples",
+        "starter",
+        "starters",
+        "solution",
+        "solutions",
+    ];
+    let shows = |file: &&&str| {
+        let folder = file.rfind('/').map_or("", |slash| &file[..slash]);
+        folder
+            .split(['/', '-', '_', '.'])
+            .any(|word| WORDS.iter().any(|known| word.eq_ignore_ascii_case(known)))
+    };
+    (files.iter().filter(shows).count() + 1 >= files.len()).then_some("demo or example code")
 }
 
 /// `api/v2/user_v2.py` as `api/user.py`, which is what the first version is often called.
@@ -106,6 +129,109 @@ pub fn by_name(names: &[Option<String>], lines: usize) -> Option<&'static str> {
     let same = names.iter().all(|name| *name == names[0]);
     (!same && names.len() >= PATTERN && lines <= SMALL * names.len())
         .then_some("small, with different names")
+}
+
+/// Why functions in these files, with these names, may have to be written once for each type.
+/// `traits` says of each whether it stands in a Rust `impl Trait for Type`.
+pub fn by_role(
+    files: &[&str],
+    names: &[Option<String>],
+    traits: impl Fn(usize) -> bool,
+) -> Option<&'static str> {
+    let constructor = |(file, name): (&&str, &Option<String>)| {
+        let end = file.rsplit('.').next().unwrap_or("");
+        match name.as_deref() {
+            Some("constructor") => {
+                ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"].contains(&end)
+            }
+            Some("__init__") => end == "py",
+            Some("__construct") => end == "php",
+            Some("initialize") => end == "rb",
+            Some("init") => end == "swift",
+            Some("new") => end == "rs",
+            _ => false,
+        }
+    };
+    if files.iter().zip(names).all(constructor) {
+        return Some("constructors");
+    }
+    let one_name = names[0].is_some() && names.iter().all(|name| *name == names[0]);
+    (one_name && (0..files.len()).all(traits)).then_some("one trait method for each type")
+}
+
+/// Whether the function on this line, counted from 1, is written in a Rust `impl Trait for Type { … }`.
+pub fn in_trait_impl(text: &str, line: usize) -> bool {
+    let until: usize = text
+        .split_inclusive('\n')
+        .take(line - 1)
+        .map(str::len)
+        .sum();
+    let mut open: Vec<bool> = Vec::new();
+    // Where the item that may open a brace starts.
+    let mut head = 0;
+    let mut at = 0;
+    while at < until {
+        match text.as_bytes()[at] {
+            b'{' => {
+                let words: Vec<&str> = text[head..at].split_whitespace().collect();
+                let starts = words
+                    .iter()
+                    .any(|word| *word == "impl" || word.starts_with("impl<"));
+                open.push(starts && words.contains(&"for") && !words.contains(&"fn"));
+                head = at + 1;
+            }
+            b'}' => {
+                open.pop();
+                head = at + 1;
+            }
+            b';' => head = at + 1,
+            _ => {}
+        }
+        at = past(text, at, Lang::Rust);
+    }
+    open.last() == Some(&true)
+}
+
+/// Functions that do the same around another query. What they share is how the database is called.
+pub fn by_query(files: &[&str], bodies: &[Vec<String>]) -> Option<&'static str> {
+    let parts: Vec<(String, Vec<String>)> = files
+        .iter()
+        .zip(bodies)
+        .map(|(file, body)| strings_apart(file, inside(&body.join("\n")).unwrap_or("")))
+        .collect();
+    // Two with the same query are copies, whatever the rest of the family asks for.
+    let differ = |(at, (code, strings)): (usize, &(String, Vec<String>))| {
+        parts[at + 1..].iter().all(|(other, texts)| {
+            let mut pairs = strings.iter().zip(texts);
+            other == code
+                && texts.len() == strings.len()
+                && pairs.any(|(a, b)| a != b && is_query(a) && is_query(b))
+        })
+    };
+    parts
+        .iter()
+        .enumerate()
+        .all(differ)
+        .then_some("the same around another query")
+}
+
+/// Whether a string is SQL. `Select a file` is not.
+fn is_query(text: &str) -> bool {
+    let text = text.to_lowercase();
+    let words: Vec<&str> = text
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .filter(|word| !word.is_empty())
+        .collect();
+    let has = |word: &str| words.contains(&word);
+    match words.first().copied().unwrap_or("") {
+        "select" => has("from"),
+        "update" => has("set"),
+        "insert" | "replace" => has("into"),
+        "delete" => has("from"),
+        "with" => has("select"),
+        "create" | "alter" | "drop" => has("table") || has("index") || has("view"),
+        _ => false,
+    }
 }
 
 /// The names of the elements a function writes, in order.
@@ -246,6 +372,63 @@ mod tests {
         assert_eq!(by_name(&names(&["a", "b", "c", "d"]), 12), None);
         // Callbacks have no names to tell apart.
         assert_eq!(by_name(&names(&[""; 5]), 15), None);
+    }
+
+    #[test]
+    fn functions_written_once_for_each_type_are_known_by_their_role() {
+        let some = |list: &[&str]| -> Vec<Option<String>> {
+            list.iter().map(|name| Some((*name).to_string())).collect()
+        };
+        let role =
+            |files: &[&str], names: &[&str], traits| by_role(files, &some(names), |_| traits);
+        let constructors = Some("constructors");
+        let both = ["constructor"; 2];
+        assert_eq!(role(&["a.ts", "b.ts"], &both, false), constructors);
+        assert_eq!(role(&["a.rs", "b.rs"], &["new"; 2], false), constructors);
+        // In Go, `init` runs by itself and is no constructor.
+        assert_eq!(role(&["a.go", "b.go"], &["init"; 2], false), None);
+        assert_eq!(role(&["a.ts", "b.ts"], &["constructor", "b"], false), None);
+        let method = Some("one trait method for each type");
+        assert_eq!(role(&["a.rs", "b.rs"], &["fmt"; 2], true), method);
+        assert_eq!(role(&["a.rs", "b.rs"], &["fmt", "run"], true), None);
+
+        let text = "impl<T: for<'a> F<'a>> A<T> {\n  fn f() { r#\"{\"# }\n}\nfn g(a: impl B) { for x in a {\n    h()\n} }\nimpl fmt::Display for A {\n  type X = u8;\n  fn fmt() {}\n}\nfn i() {}\n";
+        let inside: Vec<usize> = (1..=11).filter(|&line| in_trait_impl(text, line)).collect();
+        assert_eq!(inside, [8, 9, 10]);
+    }
+
+    #[test]
+    fn the_same_code_around_another_query_is_often_fine() {
+        let run = |query: &str| {
+            code(
+                "a.ts",
+                &format!("f(a) {{\n  const b = db.run('{query}')\n  return b\n}}"),
+            )
+        };
+        let reason = |queries: &[&str]| {
+            let bodies: Vec<Vec<String>> = queries.iter().map(|query| run(query)).collect();
+            by_query(&vec!["a.ts"; bodies.len()], &bodies)
+        };
+        let (users, orders) = ("SELECT * FROM users", "select id from orders");
+        assert_eq!(
+            reason(&[users, orders]),
+            Some("the same around another query")
+        );
+        // Two of the three ask the same.
+        assert_eq!(reason(&[users, orders, users]), None);
+        assert_eq!(reason(&["Select a file", "Select a folder"]), None);
+        let other = code("a.ts", "f(a) {\n  return db.run('SELECT a FROM b')\n}");
+        assert_eq!(by_query(&["a.ts"; 2], &[run(users), other]), None);
+    }
+
+    #[test]
+    fn copies_that_only_show_how_something_is_used_are_often_fine() {
+        let reason = Some("demo or example code");
+        assert_eq!(by_example(&["starter/a.py", "solution/a.py"]), reason);
+        assert_eq!(by_example(&["src/a.ts", "live-demo/a.ts"]), reason);
+        // Two copies are in the product, whatever the third is.
+        assert_eq!(by_example(&["src/a.ts", "src/b.ts", "examples/a.ts"]), None);
+        assert_eq!(by_example(&["src/democracy/a.ts", "src/demo.ts"]), None);
     }
 
     #[test]

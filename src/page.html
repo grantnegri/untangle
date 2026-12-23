@@ -286,7 +286,7 @@ const sorted = (groups, order) => groups.sort((a, b) => order === 'places' ? b.p
 // ---- components ----------------------------------------------------------------------------------------------------
 
 function components() {
-  const { bypassed, repeated, sameName } = data.components
+  const { bypassed, repeated, sameName, sameNameFolders } = data.components
   const set = [...repeated, ...sameName].filter(group => group.apart).length, apart = check(`Often fine (${set.toLocaleString()})`)
   const across = check('In different files only'), order = choice('Order', { removable: 'Most to remove first', places: 'Most places first', spread: 'Furthest apart first' })
   return tab('Markup that was written again instead of reused. The project may already have the component. If it does not, the repeated piece may be one that nobody has named yet.', [...(set ? [apart] : []), across, order], text => {
@@ -316,11 +316,13 @@ function components() {
           task(`This markup is written ${group.places.length} times, ${alikeness(group.least)}:\n${listed(group.places)}\n\nLook for an existing component that already does this. If there is none, decide whether the places should always change together. If so, make one component, pass in what differs, and use it in all of them. If they only look alike today, leave them and say why. Check the changed screens and run their tests.`),
         ]), text || across.box.checked ? 'Nothing here matches the filter.' : 'No repeated markup found.'),
       el('h2', {}, 'The same name for different components', el('small', {}, 'the markup can differ and the job be the same')),
+      ...sameNameFolders.filter(set => has(text, set.folders, set.names)).map(set => el('p', { className: 'aside' },
+        `${set.folders.map(folder => folder || '.').join(' and ')} share ${plural(set.names.length, 'name')}: ${set.names.join(', ')}`)),
       rows(named, group => row(group.places.length.toLocaleString(), 'components', part(group.places.length / widest), group.name,
         `${group.places.filter(place => place.exported).length} exported${group.onePackage ? '' : ', each in another package'}${fine(group)}: ${group.places.map(place => place.file).slice(0, 4).join(', ')}`, () => [
           ...compare(group.places, at),
           task(`${group.places.length} components are called \`${group.name}\`:\n${listed(group.places)}\n\nRead each one and a place that uses it. Do they do the same job for the person looking at the screen? If so, keep one where all of them can reach it, pass in what differs, and use it everywhere. If they are different things that share a name, leave them and say so. Check the changed screens and run their tests.`),
-        ]), text ? 'Nothing here matches the filter.' : 'No two components share a name.'),
+        ]), text ? 'Nothing here matches the filter.' : sameNameFolders.length ? 'No others share a name.' : 'No two components share a name.'),
     ]
   })
 }
@@ -337,7 +339,7 @@ function copies() {
     return Object.assign(check(`${kind[0].toUpperCase()}${kind.slice(1)} (${count.toLocaleString()})`, kind !== 'often fine'), { kind })
   })
   const across = check('In different files only'), order = choice('Order', { removable: 'Most lines to remove first', places: 'Most copies first', spread: 'Furthest apart first' })
-  return tab('Functions written more than once. Edited copies started alike and drifted, so read the marked lines first: a fix may have reached only one of them. Copies of the same shape differ only in names and values, and a value can matter too. Often fine: small functions with different names, one short expression, a drawing, versions of one file, or projects that must stand alone.', [...boxes, across, order], text => {
+  return tab('Functions written more than once. Edited copies started alike and drifted, so read the marked lines first: a fix may have reached only one of them. Copies of the same shape differ only in names and values, and a value can matter too. Often fine: small functions with different names, one short expression, a drawing, constructors, one Rust trait method for each type, the same code around another query, versions of one file, projects that must stand alone, or demos and examples.', [...boxes, across, order], text => {
     const kept = sorted(families.filter(group => boxes.some(({ box, kind }) => box.checked && kind === kindOf(group))
       && (!across.box.checked || fileCount(group.places) > 1) && has(text, group.name, group.places.map(place => place.file))), order.value)
     const most = Math.max(1, ...kept.map(group => group.removable))

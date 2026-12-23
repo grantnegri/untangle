@@ -37,6 +37,11 @@ fn real_first<T>(found: &[T], apart: impl Fn(&T) -> Option<&'static str>) -> Vec
     [real, fine].concat()
 }
 
+/// The folder at the top has no name of its own.
+fn shown(folder: &str) -> &str {
+    if folder.is_empty() { "." } else { folder }
+}
+
 fn often_fine(apart: Option<&str>) -> String {
     apart.map_or(String::new(), |reason| format!(", often fine: {reason}"))
 }
@@ -176,10 +181,20 @@ impl Text {
                 });
             },
         );
-        if !named.groups.is_empty() {
+        if !named.groups.is_empty() || !named.sets.is_empty() {
             self.heading("The same name for different components");
         }
         let all = self.all;
+        self.list(&named.sets, |page, set| {
+            let folders: Vec<&str> = set.folders.iter().map(|folder| shown(folder)).collect();
+            let (last, others) = folders.split_last().expect("a set has two folders or more");
+            page.line(&format!(
+                "  {} and {last} share {}: {}",
+                others.join(", "),
+                plural(set.names.len(), "name"),
+                short(&set.names.join(", "), DRAWS, all)
+            ));
+        });
         self.list(&named.groups, |page, group| {
             page.line(&format!(
                 "  {} × {}{}",

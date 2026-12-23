@@ -72,7 +72,7 @@ The same name for different components
       src/screens/Dashboard.tsx:12  div>p*3
 ```
 
-A shared name is a reason to look, not proof: two different things can both be called `Section`.
+A shared name is a reason to look, not proof: two different things can both be called `Section`. Folders that share five or more names, such as a kit of components that was copied whole, take one line together.
 
 `--by-hand` also lists plain elements, such as a `<button>`, where the project has a component for them. It is off by default because most of those are right as they are.
 
@@ -86,6 +86,8 @@ $ untangle copies
 ```
 
 These are the two functions in the picture above. The page shows them side by side with the differing line marked.
+
+This is a list of candidates. Functions can be built alike and have nothing to share, so your agent reads each one and reports only those it is sure of.
 
 Files that hold several of the same functions are listed first, as a pair. That is often one file that was copied whole.
 
@@ -189,7 +191,7 @@ What it leaves out or can't see:
 
 - Tests and their helpers, generated files and minified `.js` files are not compared.
 - Functions that are empty, return a fixed value or only pass their parameters on are not listed as copies.
-- Copies that are usually fine are listed apart and marked "often fine": small functions with different names in five or more places (12 lines or fewer on average), one short expression, a drawing, versions of one file, and templates that each stand alone.
+- Copies that are usually fine are listed apart and marked "often fine": small functions with different names in five or more places (12 lines or fewer on average), one short expression, a drawing, constructors, a Rust trait method written once for each type, functions that differ only in their SQL, versions of one file, templates that each stand alone, and code in demo, example, starter and solution folders. Except for the kinds that go by folder or file name, copies that are the same word for word are never marked.
 - Two functions that do the same job in different ways are not found by `copies`. The skill has your agent look for them in the inventory.
 - One changed line weighs a lot in a short function, and can push it below the default. `--alike 0.7` looks lower and finds more, with more noise.
 - A copy in a file that only another unused file imports is not marked. Nor is one in a file whose other functions are used.

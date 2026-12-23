@@ -208,6 +208,43 @@ fn components_that_share_a_name_are_listed_though_their_markup_differs() {
 }
 
 #[test]
+fn folders_that_share_many_names_take_one_line() {
+    let names = ["Alert", "Badge", "Card", "Dialog", "Field"];
+    let draw = |name: &str, tag: &str| {
+        format!("export const {name} = () => (\n  <{tag}>\n    <{tag} />\n  </{tag}>\n)\n")
+    };
+    let mut files: Vec<(String, String)> = Vec::new();
+    for name in names {
+        files.push((format!("ui/{name}.tsx"), draw(name, "div")));
+        files.push((format!("kit/ui/{name}.tsx"), draw(name, "p")));
+    }
+    // One in the two folders and somewhere else, and one that shares no more than its name.
+    files.push(("src/Card.tsx".into(), draw("Card", "b")));
+    files.push(("src/Tile.tsx".into(), draw("Tile", "b")));
+    files.push(("ui/Tile.tsx".into(), draw("Tile", "i")));
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(a, b)| (a.as_str(), b.as_str()))
+        .collect();
+    let repo = Repo::new(&files);
+    let (_, text) = repo.run(&["components"]);
+    assert!(
+        text.contains("  kit/ui and ui share 4 names: Alert, Badge, Dialog, Field\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Card × 3") && text.contains("Tile × 2"),
+        "{text}"
+    );
+    assert!(!text.contains("Alert ×"), "{text}");
+    let (_, json) = repo.run(&["components", "--json"]);
+    assert!(
+        json.contains("\"sameNameFolders\":[{\"folders\":[\"kit/ui\",\"ui\"],\"names\":[\"Alert\",\"Badge\",\"Dialog\",\"Field\"]}]"),
+        "{json}"
+    );
+}
+
+#[test]
 fn a_component_of_one_element_is_compared_when_it_looks_like_something() {
     let dot = |name: &str, on: &str| {
         format!(

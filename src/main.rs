@@ -20,7 +20,7 @@ mod users;
 use files::{Repo, SETTINGS};
 use imports::Project;
 use inventory::Inventory;
-use namesakes::Namesakes;
+use namesakes::{Namesakes, Sets};
 use parts::Part;
 use reuse::Reuse;
 use std::io::Write;
@@ -240,17 +240,20 @@ struct Named {
     inventory: Inventory,
     parts: Vec<Option<Part>>,
     groups: Vec<Namesakes>,
+    sets: Vec<Sets>,
 }
 
 impl Named {
     fn read(repo: &Repo, project: &Project, found: &Reuse) -> Self {
         let inventory = inventory::read(repo);
         let parts = parts::read(repo, project, &inventory);
-        let groups = namesakes::find(repo, &inventory, &parts, &found.repeated);
+        let mut groups = namesakes::find(repo, &inventory, &parts, &found.repeated);
+        let sets = namesakes::sets(&inventory, &mut groups);
         Self {
             inventory,
             parts,
             groups,
+            sets,
         }
     }
 }

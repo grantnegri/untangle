@@ -323,14 +323,24 @@ fn group(repo: &Repo, pairs: &[Pair]) -> Vec<Copies> {
             })
             .collect();
         Copies {
-            apart: apart::by_place(&files, &repo.known).or_else(|| {
-                // The same text is a copy, however short it is.
-                let edited = kind != Kind::Identical;
-                let code = |place| code[place].clone();
-                let by_content = || apart::by_content(&places.iter().map(code).collect::<Vec<_>>());
-                let by_name = || apart::by_name(&names, total);
-                edited.then(|| by_content().or_else(by_name)).flatten()
-            }),
+            apart: apart::by_place(&files, &repo.known)
+                .or_else(|| apart::by_example(&files))
+                .or_else(|| {
+                    // The same text is a copy, however short it is.
+                    if kind == Kind::Identical {
+                        return None;
+                    }
+                    let code: Vec<Vec<String>> =
+                        places.iter().map(|place| code[place].clone()).collect();
+                    let in_trait = |at: usize| {
+                        files[at].ends_with(".rs")
+                            && apart::in_trait_impl(&texts[files[at]], places[at].line)
+                    };
+                    apart::by_content(&code)
+                        .or_else(|| apart::by_name(&names, total))
+                        .or_else(|| apart::by_role(&files, &names, in_trait))
+                        .or_else(|| apart::by_query(&files, &code))
+                }),
             name: family_name(
                 names
                     .into_iter()

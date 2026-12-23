@@ -2,17 +2,22 @@
 
 use crate::inventory::{Lang, past};
 
-/// The lines of a function that are code: no comments, docstring or blank lines, each without its indentation.
-pub fn code(file: &str, lines: &[&str]) -> Vec<String> {
-    let text = lines.join("\n");
-    let hash = [".py", ".rb"].iter().any(|end| file.ends_with(end));
-    let lang = if hash {
+/// How strings and comments are written there. Every language but two is read as if it were a script.
+fn lang_of(file: &str) -> Lang {
+    if [".py", ".rb"].iter().any(|end| file.ends_with(end)) {
         Lang::Python
     } else if file.ends_with(".rs") {
         Lang::Rust
     } else {
         Lang::Script
-    };
+    }
+}
+
+/// The lines of a function that are code: no comments, docstring or blank lines, each without its indentation.
+pub fn code(file: &str, lines: &[&str]) -> Vec<String> {
+    let text = lines.join("\n");
+    let lang = lang_of(file);
+    let hash = lang == Lang::Python;
     let mut kept = String::with_capacity(text.len());
     let mut at = 0;
     while at < text.len() {
@@ -41,6 +46,25 @@ pub fn code(file: &str, lines: &[&str]) -> Vec<String> {
         }
     }
     trimmed(&kept)
+}
+
+/// The code without blanks and with every string emptied, and the strings in order.
+pub fn strings_apart(file: &str, code: &str) -> (String, Vec<String>) {
+    let lang = lang_of(file);
+    let (mut plain, mut strings) = (String::new(), Vec::new());
+    let mut at = 0;
+    while at < code.len() {
+        let next = past(code, at, lang);
+        let part = &code[at..next];
+        if part.len() > 1 && part.ends_with(['"', '\'', '`', '#']) {
+            plain.push('"');
+            strings.push(part.to_string());
+        } else {
+            plain.push_str(part.trim());
+        }
+        at = next;
+    }
+    (plain, strings)
 }
 
 fn trimmed(text: &str) -> Vec<String> {

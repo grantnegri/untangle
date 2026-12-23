@@ -1,4 +1,4 @@
-//! Components that share a name and are written in different files.
+//! Components that share a name and are written in different files, and folders that share many of those names.
 //!
 //! The markup of two `StatCard`s can differ so much that no comparison joins them, but whoever wrote the second one had
 //! the same thing in mind. Many are private to their file, which is often why there are two.
@@ -33,6 +33,59 @@ pub struct Namesakes {
     pub one_package: bool,
     /// Numbers of the inventory's entries.
     pub places: Vec<usize>,
+}
+
+/// The fewest names that make two folders one set, such as a kit of components that was copied whole.
+const SET: usize = 5;
+
+/// Folders that hold components of the same names. One decision covers them all.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Sets {
+    pub folders: Vec<String>,
+    pub names: Vec<String>,
+}
+
+/// Take the groups that only repeat a set of folders out of `groups`.
+pub fn sets(inventory: &Inventory, groups: &mut Vec<Namesakes>) -> Vec<Sets> {
+    let folders = |group: &Namesakes| -> Vec<&str> {
+        let places = group.places.iter();
+        places
+            .map(|&at| folder_of(&inventory.entries[at].file))
+            .collect()
+    };
+    let mut shared: BTreeMap<(&str, &str), usize> = BTreeMap::new();
+    for group in groups.iter() {
+        let folders: BTreeSet<&str> = folders(group).into_iter().collect();
+        for a in &folders {
+            for b in folders.range(*a..).skip(1) {
+                *shared.entry((a, b)).or_default() += 1;
+            }
+        }
+    }
+    let mut found: BTreeMap<Vec<&str>, Vec<String>> = BTreeMap::new();
+    groups.retain(|group| {
+        let mut folders = folders(group);
+        folders.sort_unstable();
+        // Two in one folder, or one somewhere else, is more than the folders being alike.
+        let alike = folders.windows(2).all(|pair| pair[0] != pair[1])
+            && folders.iter().enumerate().all(|(at, a)| {
+                let mut later = folders[at + 1..].iter();
+                later.all(|b| shared[&(*a, *b)] >= SET)
+            });
+        if alike {
+            found.entry(folders).or_default().push(group.name.clone());
+        }
+        !alike
+    });
+    let mut found: Vec<Sets> = found
+        .into_iter()
+        .map(|(folders, names)| Sets {
+            folders: folders.into_iter().map(str::to_string).collect(),
+            names,
+        })
+        .collect();
+    found.sort_by_key(|set| Reverse(set.names.len()));
+    found
 }
 
 pub fn find(
