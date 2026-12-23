@@ -6,7 +6,7 @@
 use crate::apart;
 use crate::body;
 use crate::family::{families, spread};
-use crate::files::{Repo, is_generated, is_test};
+use crate::files::{Repo, is_built, is_generated, is_test, upwards, vendored_folders};
 use crate::json::quote;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
@@ -233,8 +233,12 @@ fn parse_pairs(report: &str, root: &Path) -> Result<Vec<Pair>, String> {
 }
 
 fn group(repo: &Repo, pairs: &[Pair]) -> Vec<Copies> {
-    let kept =
-        |function: &Function| repo.known.contains(&function.file) && !is_test(&function.file);
+    let vendored = vendored_folders(repo);
+    let kept = |function: &Function| {
+        repo.known.contains(&function.file)
+            && !is_test(&function.file)
+            && !upwards(&function.file).any(|folder| vendored.contains(folder))
+    };
     let mut pairs: Vec<&Pair> = pairs
         .iter()
         .filter(|(a, b, _)| kept(a) && kept(b))
@@ -247,7 +251,7 @@ fn group(repo: &Repo, pairs: &[Pair]) -> Vec<Copies> {
     }
     let generated: HashSet<&str> = texts
         .iter()
-        .filter(|(file, text)| is_generated(file, text))
+        .filter(|(file, text)| is_generated(file, text) || is_built(text))
         .map(|(file, _)| *file)
         .collect();
     pairs.retain(|(a, b, _)| {

@@ -208,6 +208,35 @@ fn components_that_share_a_name_are_listed_though_their_markup_differs() {
 }
 
 #[test]
+fn forms_that_share_a_name_but_not_their_fields_are_not_listed() {
+    let form = |props: &str, fields: &str| {
+        format!(
+            "export function EditForm({{ {props}, onSubmit, onClose }}) {{\n  return <form onSubmit={{onSubmit}}>{fields}<Save /></form>\n}}\n"
+        )
+    };
+    let place = form("street, city", "<Street /><City /><Zip />");
+    let person = form("email", "<Email /><Photo /><Phone /><Birthday />");
+    let same = form("city, street", "<Map /><Pin /><Search />");
+    let repo = Repo::new(&[
+        ("src/place.tsx", &place),
+        ("src/person.tsx", &person),
+        ("src/__fixtures__/place.tsx", &place),
+    ]);
+    let (_, text) = repo.run(&["components"]);
+    assert!(!text.contains("EditForm"), "{text}");
+    let repo = Repo::new(&[
+        ("src/place.tsx", &place),
+        ("src/person.tsx", &person),
+        ("src/pick.tsx", &same),
+    ]);
+    let (_, text) = repo.run(&["components"]);
+    assert!(
+        text.contains("EditForm × 2") && !text.contains("person.tsx"),
+        "{text}"
+    );
+}
+
+#[test]
 fn folders_that_share_many_names_take_one_line() {
     let names = ["Alert", "Badge", "Card", "Dialog", "Field"];
     let draw = |name: &str, tag: &str| {
@@ -219,7 +248,7 @@ fn folders_that_share_many_names_take_one_line() {
         files.push((format!("kit/ui/{name}.tsx"), draw(name, "p")));
     }
     // One in the two folders and somewhere else, and one that shares no more than its name.
-    files.push(("src/Card.tsx".into(), draw("Card", "b")));
+    files.push(("src/Card.tsx".into(), draw("Card", "p")));
     files.push(("src/Tile.tsx".into(), draw("Tile", "b")));
     files.push(("ui/Tile.tsx".into(), draw("Tile", "i")));
     let files: Vec<(&str, &str)> = files
@@ -233,10 +262,13 @@ fn folders_that_share_many_names_take_one_line() {
         "{text}"
     );
     assert!(
-        text.contains("Card × 3") && text.contains("Tile × 2"),
+        text.contains("Card × 2") && !text.contains("ui/Card.tsx:1  div"),
         "{text}"
     );
-    assert!(!text.contains("Alert ×"), "{text}");
+    assert!(
+        !text.contains("Alert ×") && !text.contains("Tile"),
+        "{text}"
+    );
     let (_, json) = repo.run(&["components", "--json"]);
     assert!(
         json.contains("\"sameNameFolders\":[{\"folders\":[\"kit/ui\",\"ui\"],\"names\":[\"Alert\",\"Badge\",\"Dialog\",\"Field\"]}]"),
@@ -443,6 +475,39 @@ fn copies_and_the_page_use_the_report_jscpd_writes() {
         text.contains("Functions: not checked. could not run jscpd"),
         "{text}"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_with_a_license_of_its_own_and_a_built_file_are_not_ours_to_merge() {
+    let code = "function f(x) {\n  return x + 1\n}\n";
+    let built = format!("{code}{}\n", "b=c(d);".repeat(300));
+    let mit = |name: &str| format!("MIT License\n\nCopyright (c) 2024 {name}\n");
+    let repo = Repo::new(&[
+        ("LICENSE", &mit("Our Company, Inc.")),
+        ("src/a.ts", code),
+        ("src/deps/theirs/COPYING", &mit("A. Person")),
+        ("src/deps/theirs/lib/b.ts", code),
+        // A package of this repository, and a part of it under other terms.
+        ("packages/one/LICENSE", &mit("A. Person")),
+        ("packages/one/package.json", "{}"),
+        ("packages/one/c.ts", code),
+        ("src/paid/LICENSE", &mit("Our Company")),
+        ("src/paid/d.ts", code),
+        ("src/app.js", &built),
+    ]);
+    let files = [
+        "src/a.ts",
+        "src/deps/theirs/lib/b.ts",
+        "packages/one/c.ts",
+        "src/paid/d.ts",
+        "src/app.js",
+    ];
+    let (_tools, jscpd) = jscpd_that_finds(&repo, &[&files]);
+    let (_, text) = repo.run(&["copies", "--jscpd", &jscpd]);
+    for (file, listed) in files.iter().zip([true, false, true, true, false]) {
+        assert_eq!(text.contains(file), listed, "{file}\n{text}");
+    }
 }
 
 /// A jscpd that reports one function, on the first three lines of each of these files.

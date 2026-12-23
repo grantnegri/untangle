@@ -193,6 +193,7 @@ pub fn is_test(path: &str) -> bool {
         "testkit",
         "fixture",
         "fixtures",
+        "__fixtures__",
         "mocks",
     ];
     // Languages that name a class and its file `CartTest`. A `SpeedTest.tsx` may be part of the product.
@@ -279,6 +280,135 @@ pub fn is_generated(path: &str, text: &str) -> bool {
                 || line.contains("automaticallygenerated")
                 || line.contains("generated") && line.contains("donotmodify")
         })
+}
+
+/// Put together by a bundler, by what it writes at the top, or by over 2,000 characters of code on one
+/// line. A long line that is a drawing's path, a picture or a paragraph is no sign of that.
+pub fn is_built(text: &str) -> bool {
+    const BANNERS: &[&str] = &[
+        "webpackBootstrap",
+        "__webpack_require__",
+        "/******/",
+        "parcelRequire",
+        "var __defProp = Object.defineProperty;",
+        "var __create = Object.create;",
+        "This code was bundled using `deno bundle`",
+        "For license information please see",
+    ];
+    // `/*! name v1.2.3`, which a build puts over a library.
+    let released = text.starts_with("/*!")
+        && text.lines().take(3).any(|line| {
+            line.split_whitespace().any(|word| {
+                let number = word.trim_start_matches(['v', '@']);
+                number.starts_with(|c: char| c.is_ascii_digit()) && number.matches('.').count() == 2
+            })
+        });
+    released
+        || text
+            .lines()
+            .take(10)
+            .any(|line| BANNERS.iter().any(|banner| line.contains(banner)))
+        || text.lines().any(|line| {
+            let marks = line.bytes().filter(|b| b";{}()=".contains(b)).count();
+            line.len() > 2000 && 20 * marks > line.len()
+        })
+}
+
+/// Folders that hold somebody else's code, because they carry a license of their own. A package of this repository
+/// often carries one too, so a folder with a manifest is not vendored, nor one whose license names the same holder as
+/// the repository's.
+pub fn vendored_folders(repo: &Repo) -> BTreeSet<String> {
+    let licenses = |folder: &str| -> Vec<&String> {
+        let files = repo.listed.iter();
+        files
+            .filter(|file| folder_of(file) == folder && is_license(file))
+            .collect()
+    };
+    let holders = |file: &String| {
+        repo.any_text(file)
+            .map(|text| holders(&text))
+            .unwrap_or_default()
+    };
+    let ours: Vec<String> = licenses("").into_iter().flat_map(holders).collect();
+    let packages: BTreeSet<&str> = repo
+        .listed
+        .iter()
+        .filter(|file| is_manifest(file))
+        .map(|file| folder_of(file))
+        .collect();
+    repo.listed
+        .iter()
+        .filter(|file| is_license(file))
+        .filter(|file| !folder_of(file).is_empty() && !packages.contains(folder_of(file)))
+        .filter(|file| {
+            !holders(file).iter().any(|holder| {
+                ours.iter()
+                    .any(|our| our.contains(holder) || holder.contains(our))
+            })
+        })
+        .map(|file| folder_of(file).to_string())
+        .collect()
+}
+
+fn is_license(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let (stem, extension) = name.split_once('.').unwrap_or((name, ""));
+    // `LICENSE-MIT`, but not a page called `license-guide`.
+    let stem = match stem.split_once('-') {
+        Some((kind, _)) if kind.chars().all(|c| c.is_ascii_uppercase()) => kind,
+        _ => stem,
+    };
+    matches!(extension, "" | "md" | "txt" | "rst")
+        && matches!(
+            stem.to_ascii_lowercase().as_str(),
+            "license" | "licence" | "copying"
+        )
+}
+
+fn is_manifest(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    matches!(
+        name,
+        "package.json"
+            | "Cargo.toml"
+            | "pyproject.toml"
+            | "setup.py"
+            | "setup.cfg"
+            | "go.mod"
+            | "Package.swift"
+            | "pom.xml"
+            | "build.gradle"
+            | "build.gradle.kts"
+            | "composer.json"
+    ) || [".csproj", ".podspec", ".gemspec"]
+        .iter()
+        .any(|end| name.ends_with(end))
+}
+
+/// Whom a license names, as in `Copyright (c) 2024-present Some Company, Inc.`, in small letters without the rest.
+fn holders(license: &str) -> Vec<String> {
+    license
+        .lines()
+        .filter_map(|line| {
+            let line = line.trim_start_matches([' ', '\t', '*', '#', '/']);
+            let line = line.to_lowercase();
+            let rest = line.strip_prefix("copyright")?;
+            let given = |c: char| c.is_ascii_digit() || c == '©';
+            if !rest.contains(given) && !rest.contains("(c)") {
+                return None;
+            }
+            let words = rest
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|word| !word.is_empty())
+                .skip_while(|word| {
+                    matches!(*word, "c" | "present" | "by")
+                        || word.starts_with(|c: char| c.is_ascii_digit())
+                });
+            let name = words.collect::<Vec<_>>().join(" ");
+            let name = name.trim_end_matches(" all rights reserved");
+            (!name.is_empty()).then(|| name.to_string())
+        })
+        .collect()
 }
 
 pub fn folder_of(path: &str) -> &str {
@@ -555,6 +685,7 @@ mod tests {
             "src/cart_test.go",
             "spec/cart_spec.rb",
             "src/fixtures.ts",
+            "src/__fixtures__/a.tsx",
             "app/cart.fixture.js",
             "app/tests.py",
             "Shop.Tests/Cart.cs",
@@ -575,6 +706,55 @@ mod tests {
             "src/openapi-spec.ts",
         ] {
             assert!(!is_test(path), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_license_names_its_holder() {
+        for (line, name) in [
+            (
+                "Copyright (c) 2024-present Some Company, Inc.",
+                "some company inc",
+            ),
+            (
+                "   Copyright 2025 Some Company. All rights reserved.",
+                "some company",
+            ),
+            (
+                "Copyright © 2021 by A. Person <a@b.example>",
+                "a person a b example",
+            ),
+        ] {
+            assert_eq!(holders(line), [name], "{line}");
+        }
+        assert!(holders("   Copyright [yyyy] [name of copyright owner]\n").is_empty());
+        assert!(holders("copyright notice that is included in 2 places\n").len() == 1);
+        for file in ["a/LICENSE", "a/LICENSE-MIT", "a/COPYING", "a/license.txt"] {
+            assert!(is_license(file), "{file}");
+        }
+        for file in ["a/license.ts", "a/license-guide.md", "a/LICENSES/x"] {
+            assert!(!is_license(file), "{file}");
+        }
+    }
+
+    #[test]
+    fn built_files_show_it_at_the_top_or_by_a_long_line() {
+        for text in [
+            "/******/ (() => { // webpackBootstrap\n",
+            "\"use strict\";\nvar __defProp = Object.defineProperty;\n",
+            "/*! For license information please see a.js.LICENSE.txt */\n",
+            "/*!\n * thing.js v1.2.3\n */\n",
+            &format!("a\n{}\n", "b=c(d);".repeat(300)),
+        ] {
+            assert!(is_built(text), "{text}");
+        }
+        for text in [
+            "/*!\n * Copyright (c) Some Company\n */\n",
+            "// Entry point, bundled by esbuild.\nrun();\n",
+            "/* v1.2.3 */\n",
+            &format!("<path d=\"{}\" />\n", "M8.4 2c0".repeat(300)),
+        ] {
+            assert!(!is_built(text), "{text}");
         }
     }
 

@@ -247,8 +247,7 @@ impl Named {
     fn read(repo: &Repo, project: &Project, found: &Reuse) -> Self {
         let inventory = inventory::read(repo);
         let parts = parts::read(repo, project, &inventory);
-        let mut groups = namesakes::find(repo, &inventory, &parts, &found.repeated);
-        let sets = namesakes::sets(&inventory, &mut groups);
+        let (groups, sets) = namesakes::find(repo, &inventory, &parts, &found.repeated);
         Self {
             inventory,
             parts,

@@ -1,11 +1,12 @@
 //! Components that share a name and are written in different files, and folders that share many of those names.
 //!
 //! The markup of two `StatCard`s can differ so much that no comparison joins them, but whoever wrote the second one had
-//! the same thing in mind. Many are private to their file, which is often why there are two.
+//! the same thing in mind. Many are private to their file, which is often why there are two. A name alone says little,
+//! so only those that also draw much the same or take much the same props are listed.
 
 use crate::apart;
 use crate::files::{Repo, folder_of};
-use crate::inventory::Inventory;
+use crate::inventory::{Entry, Inventory};
 use crate::parts::{Part, without_platform};
 use crate::reuse::Repeated;
 use std::cmp::Reverse;
@@ -46,16 +47,16 @@ pub struct Sets {
 }
 
 /// Take the groups that only repeat a set of folders out of `groups`.
-pub fn sets(inventory: &Inventory, groups: &mut Vec<Namesakes>) -> Vec<Sets> {
-    let folders = |group: &Namesakes| -> Vec<&str> {
-        let places = group.places.iter();
+fn sets(entries: &[Entry], groups: &mut Vec<(&str, Vec<usize>)>) -> Vec<Sets> {
+    let folders = |places: &[usize]| -> Vec<&str> {
         places
-            .map(|&at| folder_of(&inventory.entries[at].file))
+            .iter()
+            .map(|&at| folder_of(&entries[at].file))
             .collect()
     };
     let mut shared: BTreeMap<(&str, &str), usize> = BTreeMap::new();
-    for group in groups.iter() {
-        let folders: BTreeSet<&str> = folders(group).into_iter().collect();
+    for (_, places) in groups.iter() {
+        let folders: BTreeSet<&str> = folders(places).into_iter().collect();
         for a in &folders {
             for b in folders.range(*a..).skip(1) {
                 *shared.entry((a, b)).or_default() += 1;
@@ -63,8 +64,8 @@ pub fn sets(inventory: &Inventory, groups: &mut Vec<Namesakes>) -> Vec<Sets> {
         }
     }
     let mut found: BTreeMap<Vec<&str>, Vec<String>> = BTreeMap::new();
-    groups.retain(|group| {
-        let mut folders = folders(group);
+    groups.retain(|(name, places)| {
+        let mut folders = folders(places);
         folders.sort_unstable();
         // Two in one folder, or one somewhere else, is more than the folders being alike.
         let alike = folders.windows(2).all(|pair| pair[0] != pair[1])
@@ -73,7 +74,7 @@ pub fn sets(inventory: &Inventory, groups: &mut Vec<Namesakes>) -> Vec<Sets> {
                 later.all(|b| shared[&(*a, *b)] >= SET)
             });
         if alike {
-            found.entry(folders).or_default().push(group.name.clone());
+            found.entry(folders).or_default().push(name.to_string());
         }
         !alike
     });
@@ -88,12 +89,98 @@ pub fn sets(inventory: &Inventory, groups: &mut Vec<Namesakes>) -> Vec<Sets> {
     found
 }
 
+/// Props that almost any dialog, form or box takes. Two components that share only these have nothing in common.
+const ANY: &[&str] = &[
+    "children",
+    "className",
+    "defaultValues",
+    "disabled",
+    "initialData",
+    "isLoading",
+    "isOpen",
+    "isPending",
+    "loading",
+    "onCancel",
+    "onChange",
+    "onClose",
+    "onOpenChange",
+    "onSubmit",
+    "onSuccess",
+    "open",
+    "style",
+];
+
+/// What a component is made of, to see whether two that share a name have more in common than that.
+struct Made {
+    /// Each element it draws, as often as it does.
+    elements: BTreeMap<String, usize>,
+    props: BTreeMap<String, usize>,
+}
+
+impl Made {
+    fn of(part: &Part) -> Self {
+        let mut elements = BTreeMap::new();
+        for element in part.draws.split([' ', '|', '>', '(', ')', '+']) {
+            let (name, times) = element.split_once('*').unwrap_or((element, "1"));
+            if !name.is_empty() {
+                *elements.entry(name.to_string()).or_default() += times.parse().unwrap_or(1);
+            }
+        }
+        let props = part.props.iter().flatten();
+        let props = props
+            .map(|prop| prop.trim_end_matches('?'))
+            .filter(|prop| !prop.starts_with("...") && !ANY.contains(prop))
+            .map(|prop| (prop.to_string(), 1))
+            .collect();
+        Self { elements, props }
+    }
+
+    /// They share half of what they draw, or half of their props. Two forms of one name with other fields do not.
+    fn is_like(&self, other: &Self) -> bool {
+        let half = |a: &BTreeMap<String, usize>, b: &BTreeMap<String, usize>| {
+            let both: usize = a
+                .iter()
+                .map(|(name, times)| *times.min(b.get(name).unwrap_or(&0)))
+                .sum();
+            let all = a.values().sum::<usize>() + b.values().sum::<usize>() - both;
+            both > 0 && 2 * both >= all
+        };
+        half(&self.elements, &other.elements) || half(&self.props, &other.props)
+    }
+}
+
+/// `places` in groups where each is like at least one other. Those like none are left out.
+fn alike(places: &[usize], parts: &[Option<Part>]) -> Vec<Vec<usize>> {
+    let mut groups: Vec<Vec<(usize, Made)>> = Vec::new();
+    for &at in places {
+        let Some(part) = &parts[at] else { continue };
+        let made = Made::of(part);
+        let (joined, rest): (Vec<_>, Vec<_>) = groups
+            .into_iter()
+            .partition(|group| group.iter().any(|(_, other)| made.is_like(other)));
+        groups = rest;
+        let mut joined: Vec<(usize, Made)> = joined.into_iter().flatten().collect();
+        joined.push((at, made));
+        groups.push(joined);
+    }
+    let mut groups: Vec<Vec<usize>> = groups
+        .into_iter()
+        .filter(|group| group.len() > 1)
+        .map(|group| group.into_iter().map(|(at, _)| at).collect())
+        .collect();
+    for group in &mut groups {
+        group.sort_unstable();
+    }
+    groups.sort();
+    groups
+}
+
 pub fn find(
     repo: &Repo,
     inventory: &Inventory,
     parts: &[Option<Part>],
     repeated: &[Repeated],
-) -> Vec<Namesakes> {
+) -> (Vec<Namesakes>, Vec<Sets>) {
     let entries = &inventory.entries;
     let mut named: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
     for (at, (entry, part)) in entries.iter().zip(parts).enumerate() {
@@ -134,15 +221,25 @@ pub fn find(
             })
         })
     };
+    let is_new = |name: &str, places: &[usize]| {
+        let files: BTreeSet<&str> = places
+            .iter()
+            .map(|&at| without_platform(&entries[at].file))
+            .collect();
+        files.len() > 1 && !is_listed(name, places)
+    };
+    let mut named: Vec<(&str, Vec<usize>)> = named
+        .into_iter()
+        .filter(|(name, places)| is_new(name, places))
+        .collect();
+    let sets = sets(entries, &mut named);
     let mut found: Vec<Namesakes> = named
         .into_iter()
-        .filter(|(name, places)| {
-            let files: BTreeSet<&str> = places
-                .iter()
-                .map(|&at| without_platform(&entries[at].file))
-                .collect();
-            files.len() > 1 && !is_listed(name, places)
+        .flat_map(|(name, places)| {
+            let groups = alike(&places, parts).into_iter();
+            groups.map(move |places| (name, places))
         })
+        .filter(|(name, places)| is_new(name, places))
         .map(|(name, places)| {
             let files: Vec<&str> = places.iter().map(|&at| entries[at].file.as_str()).collect();
             let packages: BTreeSet<String> = files.iter().map(|file| package(file)).collect();
@@ -165,7 +262,7 @@ pub fn find(
             Reverse(group.places.len()),
         )
     });
-    found
+    (found, sets)
 }
 
 /// `a/list` for `a/list.tsx`, `a/list.gpui.tsx` and `a/list.old.tsx`.

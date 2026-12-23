@@ -63,7 +63,7 @@ The same markup in several places
 
 It reads TSX and JSX and compares tags, attributes, class names and nesting. The words on the screen don't count, so two screens match even when they say different things.
 
-The same thing is often written again with other markup, so components that share a name are listed too, with what each one draws. Private ones count, because a component that stays inside its file is often why there is a second.
+The same thing is often written again with other markup, so components that share a name are listed too, with what each one draws. They must also share about half of what they draw, or of their props. Private ones count, because a component that stays inside its file is often why there is a second.
 
 ```text
 The same name for different components
@@ -189,7 +189,8 @@ The last list is only shown with `--by-hand`, because a clickable card or a cust
 
 What it leaves out or can't see:
 
-- Tests and their helpers, generated files and minified `.js` files are not compared.
+- Tests, their helpers and fixtures, generated files and minified `.js` files are not compared.
+- `copies` also leaves out files that a bundler wrote, and folders with a `LICENSE` or `COPYING` of their own, which usually hold somebody else's code. A folder with a manifest such as `package.json` stays in, and so does one whose license names the same holder as yours.
 - Functions that are empty, return a fixed value or only pass their parameters on are not listed as copies.
 - Copies that are usually fine are listed apart and marked "often fine": small functions with different names in five or more places (12 lines or fewer on average), one short expression, a drawing, constructors, a Rust trait method written once for each type, functions that differ only in their SQL, versions of one file, templates that each stand alone, and code in demo, example, starter and solution folders. Except for the kinds that go by folder or file name, copies that are the same word for word are never marked.
 - Two functions that do the same job in different ways are not found by `copies`. The skill has your agent look for them in the inventory.
