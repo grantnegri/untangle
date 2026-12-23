@@ -792,7 +792,7 @@ fn fill<'t>(pattern: &str, text: &'t str) -> Option<&'t str> {
 }
 
 /// The script inside a Vue or Svelte file, or the whole of any other.
-fn script_parts<'t>(file: &str, text: &'t str) -> Vec<(usize, &'t str)> {
+pub fn script_parts<'t>(file: &str, text: &'t str) -> Vec<(usize, &'t str)> {
     if ![".vue", ".svelte"].iter().any(|end| file.ends_with(end)) {
         return vec![(0, text)];
     }
@@ -832,21 +832,11 @@ fn rust_paths(text: &str) -> (Vec<Named>, Vec<Vec<String>>) {
     };
     let mut at = 0;
     while at < bytes.len() {
+        if let Some(end) = skip_quoted(text, at) {
+            at = end;
+            continue;
+        }
         match bytes[at] {
-            b'/' if bytes.get(at + 1) == Some(&b'/') => {
-                at += text[at..].find('\n').unwrap_or(text.len() - at)
-            }
-            b'/' if bytes.get(at + 1) == Some(&b'*') => {
-                at += text[at..].find("*/").map_or(text.len() - at, |end| end + 2)
-            }
-            b'"' => {
-                at += 1;
-                while at < bytes.len() && bytes[at] != b'"' {
-                    at += if bytes[at] == b'\\' { 2 } else { 1 };
-                }
-                at += 1;
-            }
-            b'\'' => at = after_quote(text, at),
             b'{' => {
                 depth += 1;
                 at += 1;
@@ -911,6 +901,28 @@ fn rust_paths(text: &str) -> (Vec<Named>, Vec<Vec<String>>) {
 
 fn is_word(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
+}
+
+/// Past the comment, string or character that starts at `at`, if one does.
+pub fn skip_quoted(text: &str, at: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    Some(match bytes[at] {
+        b'/' if bytes.get(at + 1) == Some(&b'/') => {
+            at + text[at..].find('\n').unwrap_or(text.len() - at)
+        }
+        b'/' if bytes.get(at + 1) == Some(&b'*') => {
+            at + text[at..].find("*/").map_or(text.len() - at, |end| end + 2)
+        }
+        b'"' => {
+            let mut end = at + 1;
+            while end < bytes.len() && bytes[end] != b'"' {
+                end += if bytes[end] == b'\\' { 2 } else { 1 };
+            }
+            (end + 1).min(text.len())
+        }
+        b'\'' => after_quote(text, at),
+        _ => return None,
+    })
 }
 
 /// Past a character such as `'"'` or `'\n'`, or past only the quote when it starts a lifetime.

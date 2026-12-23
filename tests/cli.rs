@@ -976,3 +976,43 @@ fn a_reader_that_stops_early_is_not_an_error() {
         assert_eq!(status.code(), Some(0), "{arguments:?}");
     }
 }
+
+#[test]
+fn the_inventory_lists_what_other_files_can_use() {
+    let repo = Repo::new(&[
+        (
+            "src/money.ts",
+            "import x from 'x'\n\n/** Adds the tax.\n * Rounds up. */\nexport function withTax(net: number): number {\n  return net\n}\nfunction own() {}\n",
+        ),
+        (
+            "src/Card.tsx",
+            "export const Card = ({ a }: Props) => <div />\n",
+        ),
+        ("src/lib.rs", "/// Says \"hi\".\npub fn hi() {}\n"),
+        (
+            "jobs/clean.py",
+            "def clean(a, b=1):\n    \"\"\"Cleans.\"\"\"\n",
+        ),
+        ("src/money.test.ts", "export const helper = () => 1\n"),
+        ("src/a.gen.ts", "export const made = () => 1\n"),
+        ("src/types.d.ts", "export function typed(): void\n"),
+    ]);
+    let (status, json) = repo.run(&["inventory", "--json"]);
+    assert_eq!(status, 0);
+    assert_eq!(
+        json,
+        r#"{"files":4,"functions":[
+{"name":"clean","kind":"function","signature":"clean(a, b=1)","file":"jobs/clean.py","line":1,"doc":"Cleans."},
+{"name":"Card","kind":"component","signature":"Card({ a }: Props)","file":"src/Card.tsx","line":1,"doc":null},
+{"name":"hi","kind":"function","signature":"hi()","file":"src/lib.rs","line":2,"doc":"Says \"hi\"."},
+{"name":"withTax","kind":"function","signature":"withTax(net: number): number","file":"src/money.ts","line":5,"doc":"Adds the tax.\nRounds up."}
+]}
+"#
+    );
+    let (_, text) = repo.run(&["inventory"]);
+    assert!(
+        text.contains("3 functions and 1 component for other files to use, in 4 files")
+            && text.contains("src/money.ts\n  5  withTax(net: number): number  # Adds the tax.\n"),
+        "{text}"
+    );
+}

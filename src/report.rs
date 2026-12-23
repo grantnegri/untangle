@@ -3,6 +3,7 @@
 use crate::copies::{self, Copies};
 use crate::files::Repo;
 use crate::imports::Uses;
+use crate::inventory::Inventory;
 use crate::json::{list, quote};
 use crate::layers::{Check, Map};
 use crate::names::Names;
@@ -155,6 +156,30 @@ pub fn layers(maps: &[Map], check: Option<&Check>, uses: &Uses) -> String {
         "{{\"maps\":{},\"check\":{check},\"unplaced\":{}}}",
         list(maps),
         list(uses.unplaced.iter().map(|using| quote(using)))
+    )
+}
+
+/// One entry a line, so a long inventory can be searched and cut up by lines too.
+pub fn inventory(found: &Inventory) -> String {
+    let entries: Vec<String> = found
+        .entries
+        .iter()
+        .map(|entry| {
+            format!(
+                "{{\"name\":{},\"kind\":\"{}\",\"signature\":{},\"file\":{},\"line\":{},\"doc\":{}}}",
+                quote(&entry.name),
+                if entry.component { "component" } else { "function" },
+                quote(&entry.signature),
+                quote(&entry.file),
+                entry.line,
+                reason(entry.doc.as_deref())
+            )
+        })
+        .collect();
+    format!(
+        "{{\"files\":{},\"functions\":[\n{}\n]}}",
+        found.files,
+        entries.join(",\n")
     )
 }
 

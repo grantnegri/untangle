@@ -38,7 +38,7 @@ What this means in use:
 
 With samples of this size, each share could be off by about 15 points either way. Projects also differ, so expect your own rate to differ.
 
-What was not measured: how much it misses. Two functions that do the same job with different code are outside what it looks for.
+What was not measured: how much it misses. Two functions that do the same job with different code are outside what `copies` looks for, and how well an agent finds them from the inventory was not measured.
 
 ## How well it reads code
 
@@ -48,6 +48,8 @@ The scanner is small and has no parser library behind it, so it was compared wit
 | --- | --- | --- |
 | JSX trees | TypeScript's parser | 37,205 of 37,206 the same |
 | Which file an import leads to | TypeScript's resolver, public projects | 88,573 the same, 9 different, 170 not found |
+| Exported functions in the inventory | TypeScript's parser, dyad and paseo | all 12,640 found, 12,572 signatures compared and the same |
+| Python functions in the inventory | Python's `ast` module, a sample of its standard library | all 883 found |
 | Python imports | Python's `ast` module | 5,571 of 5,572 the same |
 | Links between Rust crates | `Cargo.toml` | all 28 declared there |
 

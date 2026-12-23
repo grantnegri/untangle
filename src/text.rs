@@ -3,6 +3,7 @@
 use crate::copies::{self, Copies, Kind};
 use crate::files::{SETTINGS, Settings, quoted};
 use crate::imports::Uses;
+use crate::inventory::{Entry, Inventory};
 use crate::layers::{Check, Edge, Map};
 use crate::names::{Missing, Names};
 use crate::reuse::Reuse;
@@ -405,6 +406,26 @@ impl Text {
                 allowed.files
             ));
         }
+    }
+
+    pub fn inventory(&mut self, found: &Inventory) {
+        let components = found.entries.iter().filter(|entry| entry.component);
+        let components = components.count();
+        self.line(&format!(
+            "Inventory: {} and {} for other files to use, in {}",
+            plural(found.entries.len() - components, "function"),
+            plural(components, "component"),
+            plural(found.files, "file"),
+        ));
+        let files: Vec<&[Entry]> = found.entries.chunk_by(|a, b| a.file == b.file).collect();
+        self.list(&files, |page, entries| {
+            page.heading(&entries[0].file);
+            for entry in *entries {
+                let doc = entry.doc.as_deref().and_then(|doc| doc.lines().next());
+                let doc = doc.map_or(String::new(), |doc| format!("  # {doc}"));
+                page.line(&format!("  {}  {}{doc}", entry.line, entry.signature));
+            }
+        });
     }
 
     pub fn names_line(&mut self, found: &Names) {

@@ -7,6 +7,7 @@ mod family;
 mod files;
 mod history;
 mod imports;
+mod inventory;
 mod json;
 mod layers;
 mod names;
@@ -35,6 +36,7 @@ Commands:
 
 Also:
   layers       What depends on what, and what points backwards (TypeScript, JavaScript, Rust, Python)
+  inventory    Every exported function and component, for a reader to compare (TypeScript, JavaScript, Rust, Python)
   names        Guides that name code which no longer exists
 
 Options:
@@ -100,7 +102,7 @@ fn read_options(mut arguments: impl Iterator<Item = String>) -> Result<Options, 
             "--check" => options.check = true,
             "--propose" => options.propose = true,
             "--docs" => options.docs.push(value()?),
-            "report" | "components" | "copies" | "layers" | "names"
+            "report" | "components" | "copies" | "layers" | "inventory" | "names"
                 if options.command.is_empty() =>
             {
                 options.command = argument;
@@ -126,7 +128,7 @@ fn read_options(mut arguments: impl Iterator<Item = String>) -> Result<Options, 
         (
             options.json,
             "--json",
-            &["components", "copies", "layers", "names"],
+            &["components", "copies", "layers", "inventory", "names"],
         ),
     ] {
         if given && !commands.contains(&options.command.as_str()) {
@@ -199,6 +201,14 @@ fn run(options: &Options) -> Result<bool, String> {
             }
         }
         "layers" => passed = run_layers(&repo, options, &mut text)?,
+        "inventory" => {
+            let found = inventory::read(&repo);
+            if options.json {
+                text.out = report::inventory(&found);
+            } else {
+                text.inventory(&found);
+            }
+        }
         "names" => {
             let found = names::find(&repo, &options.docs);
             if options.json {

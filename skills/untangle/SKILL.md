@@ -1,6 +1,6 @@
 ---
 name: untangle
-description: "Finds what a codebase wrote twice: components rebuilt by hand, and functions that were copied and drifted apart. Use when asked to deduplicate, find un-reused or rebuilt components, find or consolidate copied functions, look for a fix that one copy missed, or clean up repeated code. Also maps what depends on what, for breaking import cycles and holding layers in CI, and checks whether AGENTS.md and README still name code that exists."
+description: "Finds what a codebase wrote twice: components rebuilt by hand, and functions that were copied and drifted apart. Use when asked to deduplicate, find un-reused or rebuilt components, find or consolidate copied functions, find functions that do the same job with different code, check whether a helper exists before writing one, look for a fix that one copy missed, or clean up repeated code. Also maps what depends on what, for breaking import cycles and holding layers in CI, and checks whether AGENTS.md and README still name code that exists."
 ---
 
 # Untangle
@@ -54,6 +54,21 @@ Merging the wrong things costs more than a copy. If the shared version would nee
 5. Turn real differences into parameters, switch every caller, delete the rest, and run the tests that cover the callers.
 
 A short function with one changed line can fall below the default. Use `--alike 0.7` to look for those; expect more noise.
+
+## The same job with different code: `untangle inventory --json`
+
+`copies` compares how code is built, so it misses two functions that do one job in two ways. The inventory lists every exported function and component as facts: name, signature, file, line and doc comment, one entry a line. It makes no claim about which belong together. That is your judgement, so say so when you report it.
+
+**To find them, when asked to look for duplicates beyond `copies`:**
+
+1. Save the list to a file outside the repository, and read all of it. If it is too long for that, read it one area at a time, and search it across areas for each kind of job you meet.
+2. Group by the job, not the name. Compare what goes in, what comes out and what the doc comment says, and think of the other words for it: format, render, to string; fetch, load, get. Jobs that are often written twice are dates and money, slugs and ids, paths and URLs, retries, debouncing, grouping and sorting, parsing and validating, reading settings, and error text.
+3. Open every function in a group before you report it. Compare edge cases: empty input, rounding, time zones, errors. Drop the group if they only sound alike.
+4. Report each group with its places, what differs, and which one you would keep. Then ask the question from the top of this page. A difference may be a bug in one of them.
+
+Methods, functions inside objects, and functions that are not exported are not in the list. Search the code for those.
+
+**Before you write a new helper,** in any task in this repository, look in the inventory first. Search it for the job in several words, and for the types that go in and out: `untangle inventory --json | grep -iE 'slug|kebab|urlsafe'`. Open what comes close. Use it if it fits, extend it if the new case belongs to the same job, and write a new one only if neither is so.
 
 ## Also: layers, `untangle layers --json`
 

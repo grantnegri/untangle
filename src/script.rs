@@ -45,6 +45,8 @@ pub struct Import {
 pub struct Script {
     pub trees: Vec<Tree>,
     pub imports: Vec<Import>,
+    /// Where each top-level statement starts, and each name declared in one.
+    pub starts: Vec<usize>,
 }
 
 /// Read one file. `jsx` is false for `.ts`, `.mts` and `.cts`, where `<Type>value` is a cast.
@@ -74,6 +76,7 @@ pub fn read(source: &str, jsx: bool) -> Script {
         scan.at += 1;
     }
     let owners = scan.owners;
+    let starts = owners.iter().map(|(at, _)| *at).collect();
     let trees = trees
         .into_iter()
         .map(|root| {
@@ -89,6 +92,7 @@ pub fn read(source: &str, jsx: bool) -> Script {
     Script {
         trees,
         imports: scan.imports,
+        starts,
     }
 }
 

@@ -84,6 +84,20 @@ A copy is marked `nothing imports this file` when that is so and another copy wo
 
 [jscpd](https://github.com/kucherenko/jscpd) compares the functions, in 15 languages. `untangle` runs a pinned version, groups its pairs into families, and sorts them by how many lines would go.
 
+### The Same Job Done Twice With Different Code
+
+Two functions can do the same job and look nothing alike. No rule here finds those, and `untangle` does not guess. It gives your agent the list to read instead:
+
+```text
+$ untangle inventory
+src/cart/store.ts
+  2  orderTotal(items: Item[]): number  # What the customer pays.
+```
+
+`untangle inventory` lists every exported function and component with its signature, file, line and doc comment, in TypeScript, JavaScript, Rust and Python. It gives no scores and no opinion on what belongs together. The skill has your agent read the list, open what may be the same, and look there before it writes a new helper. That part is the model's judgement, so two runs can differ.
+
+Methods are not listed, nor are functions kept inside an object or a class.
+
 ## With Your Agent
 
 Ask for the list first:
@@ -158,7 +172,7 @@ What it leaves out or can't see:
 
 - Tests, generated files and minified `.js` files are not compared.
 - Copies that are usually fine are listed apart and marked "often fine": one short expression, a drawing, versions of one file, and templates that each stand alone.
-- Two functions that do the same job in different ways are not found.
+- Two functions that do the same job in different ways are not found by `copies`. The skill has your agent look for them in the inventory.
 - One changed line weighs a lot in a short function, and can push it below the default. `--alike 0.7` looks lower and finds more, with more noise.
 - A copy in a file that only another unused file imports is not marked. Nor is one in a file whose other functions are used.
 - Vue and Svelte templates are not compared as components.
