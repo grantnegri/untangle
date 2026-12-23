@@ -1,6 +1,6 @@
 ---
 name: untangle
-description: "Finds what a codebase wrote twice: markup written again instead of made a component, and functions that were copied and drifted apart. Use when asked to deduplicate, find un-reused or rebuilt components, find or consolidate copied functions, find functions that do the same job with different code, check whether a helper exists before writing one, look for a fix that one copy missed, or clean up repeated code. Also maps what depends on what, for breaking import cycles and holding layers in CI, and checks whether AGENTS.md and README still name code that exists."
+description: "Finds what a codebase wrote twice: markup written again instead of made a component, and functions that were copied and drifted apart. Use when asked to deduplicate, find un-reused or rebuilt components, find which existing component to use before building any UI, see which components could be combined, find or consolidate copied functions, find functions that do the same job with different code, check whether a helper exists before writing one, look for a fix that one copy missed, or clean up repeated code. Also maps what depends on what, for breaking import cycles and holding layers in CI, and checks whether AGENTS.md and README still name code that exists."
 ---
 
 # Untangle
@@ -13,6 +13,8 @@ If the command is missing, ask before installing it: `cargo install --git https:
 
 - **They want to see the state of the code:** run `untangle`, give them the page it writes, and name the two or three components or copies you would start with and why. Bring up layers or names only if they asked or a merge depends on them. Change nothing.
 - **They ask about one kind of problem, or several in order:** run those commands with `--json` and follow their sections below. The page is not needed.
+- **They want something built on screen, or ask whether a component for it exists:** follow "Before you build any UI".
+- **They ask which components could be combined:** follow "Which components could be one".
 - **They want the codebase cleaned up:** show them the page first and agree on a first batch. Take one finding, or one family of findings, per change, so each can be reviewed and undone alone.
 
 Before editing, read the repository's own rules, and check that nobody else is changing the same files. If the output is full of vendored, generated or archived code, run again with `--skip PATTERN`. To keep that for next time, put `skip PATTERN` lines in `untangle.txt`.
@@ -39,6 +41,30 @@ Merging the wrong things costs more than a copy. If the shared version would nee
 
 `bypassed` is null unless you add `--by-hand`. It then lists plain elements, such as a `<button>`, written where the project has a component. Most are right as they are, so use it only when asked who skips a component. For each place, choose one: use the component as it is; add a variant, when several places need the same one; or leave the plain element. Clickable cards, custom controls and inputs inside a larger widget usually stay.
 
+## Before you build any UI
+
+Do this in any task that adds something to a screen. The person may not know that a component exists, or what it is called, so don't wait for them to name one.
+
+1. Say in plain words what will be on the screen and what it does, without naming a component: "a small box that opens next to a button and closes when you click elsewhere".
+2. Run `untangle inventory --components --json`. It has one component a line: `name`, `signature`, `props`, `draws`, `usedIn` (files that use it), `usedAt` (one of them) and `doc`. Save it outside the repository and search it with several words for the same thing: `grep -iE 'popover|dropdown|menu|tooltip|flyout|hovercard'`. Search `draws` and `props` too, because a name can mislead: `onOpenChange`, `anchor` and `side` point to something that opens beside something else.
+   - `draws` is an outline. `a>(b+c)` is an `a` around a `b` and a `c`, `b*3` is three in a row, and ` | ` stands between parts drawn at different times.
+   - In `props`, `?` marks an optional one, and `...Name` stands for all that a type from elsewhere adds. `null` means the code does not say.
+3. Open the closest few, and `usedAt` for each. Prefer one that is `exported`, sits where the design system lives and has a high `usedIn`. A `usedIn` of 0 can mean a page that a framework loads, a component nobody uses, or one of another package.
+4. Before you write any UI code, tell the person what you found: what exists, what it is called, what it looks like in plain words, and a short example taken from `usedAt`. Then use it. If it nearly fits, say what is missing and whether a prop or a variant would do. Build a new one only when nothing fits, out of the parts that do exist, and say what you looked for.
+
+## Which components could be one
+
+Markup can differ and look the same on the screen, or match and do different jobs. So find candidates in the outlines, look at them, and then read them.
+
+1. **Find candidates.** Read `untangle inventory --components --all` and group components by what they are to a person: boxes that open, rows in a list, badges, empty states, headers. Similar `draws`, similar `props` and different names are the signs. Add the groups from `untangle components --json`. Pick a few groups to look at, those used in most files first, and not the whole list.
+2. **Draw only those.** Use what the project already has: its Storybook or other preview pages, or its running app. Ask before you install anything or run the project's code, also when a preview is already set up. Don't add files to the repository for this.
+   - Take the pictures with your own browser tool if you have one. If not, use one the project already has, such as Playwright. If there is neither, compare from the code and say so.
+   - Give each the same content, width and theme where you can, and picture the states that matter: open, focused, disabled, empty, loading, error.
+   - If one can't be drawn by itself, because it needs data or a sign-in, say so and judge it from the code. Never describe how something looks that you did not see. Don't use real accounts or real people's data to get a picture.
+3. **Look at them side by side,** and sort each group: these could be one, this one should use that existing component, or these only look alike.
+4. **Then read them.** Looking the same is not enough. Compare props, states, keyboard use, focus, labels for screen readers, and small screens. See in `git log` who changes each and why, and ask the question from the top of this page. A difference in keyboard or focus behaviour is often a fault in one of them: report it, whether or not they are merged.
+5. **Show each suggestion** with the pictures, the places, what differs, what to use instead, and what you could not check. Mark which parts you saw and which you read from code. Change nothing until told to.
+
 ## Functions: `untangle copies --json`
 
 `files` lists pairs of files with several functions in common, and `families` lists each function.
@@ -61,7 +87,7 @@ A short function with one changed line can fall below the default. Use `--alike 
 
 **To find them, when asked to look for duplicates beyond `copies`:**
 
-1. Save the list to a file outside the repository, and read all of it. `untangle inventory --all` prints the same list in less than half the space, grouped by file, with the first line of each doc comment. If it is still too long, read it one area at a time, and search it across areas for each kind of job you meet. Names that appear in several files are a quick start, but most pairs have different names.
+1. Save the list to a file outside the repository, and read all of it. `untangle inventory --all` prints the functions in less than half the space, grouped by file, with the first line of each doc comment. If it is still too long, read it one area at a time, and search it across areas for each kind of job you meet. Names that appear in several files are a quick start, but most pairs have different names.
 2. Group by the job, not the name. Compare what goes in, what comes out and what the doc comment says, and think of the other words for it: format, render, to string; fetch, load, get. Jobs that are often written twice are dates and money, slugs and ids, paths and URLs, retries, debouncing, grouping and sorting, parsing and validating, reading settings, and error text.
 3. Open every function in a group before you report it. Compare edge cases: empty input, rounding, time zones, errors. Drop the group if they only sound alike.
 4. Report each group with its places, what differs, and which one you would keep. Then ask the question from the top of this page. A difference may be a bug in one of them. If the one to keep has `"exported": false`, merging means exporting it, or moving it to a place every caller can reach.
