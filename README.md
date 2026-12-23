@@ -1,38 +1,57 @@
+<div align="center">
+
 # untangle
 
-Finds code that was written again instead of reused, parts that depend on each other both ways, and docs that name code which is gone.
+**Finds code that was written again instead of reused, parts that depend on each other both ways, and docs that name code which is gone.**
 
-Some of this is hard to see from inside a codebase. Nobody opens two settings screens side by side to notice they are the same screen, and a fix made in one copy of a function says nothing about the other. `untangle` puts the copies next to each other and shows which lines differ. A skill teaches your coding agent how to decide which ones to merge.
+Some of this is hard to see from inside a codebase. Nobody opens two settings screens side by side to notice they are the same screen, and a fix made in one copy of a function says nothing about the other.
 
-## Try it
+[Website](https://untangle.pennant.run) · [Example Report](https://untangle.pennant.run/example) · [Evaluation](EVALUATION.md) · [jit-doc-tree, Its Companion](https://github.com/grantnegri/jit-doc-tree)
 
-Needs [Rust](https://rustup.rs) 1.88+. Checking functions also needs Node.
+[![CI](https://github.com/grantnegri/untangle/actions/workflows/ci.yml/badge.svg)](https://github.com/grantnegri/untangle/actions/workflows/ci.yml)
+[![Rust 1.88+](https://img.shields.io/badge/rust-1.88%2B-0284c7?logo=rust)](Cargo.toml)
+[![Zero Dependencies](https://img.shields.io/badge/dependencies-0-10b981)](Cargo.toml)
+[![Agent Skill](https://img.shields.io/badge/agent%20skill-included-6366f1)](skills/untangle/SKILL.md)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-64748b)](#license)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.svg">
+  <img src="assets/hero-light.svg" width="960" alt="Two copies of one function from an example shop. One skips removed items and the other still charges for them. The line that differs is highlighted in both.">
+</picture>
+
+<sub>Two functions in an example shop. The highlighted lines differ.</sub>
+
+</div>
+
+## Quick Setup
+
+You need [Rust](https://rustup.rs) 1.88+, and Node to compare functions and add the skill. Neither command changes your code.
+
+**1. Install the tool**
 
 ```bash
 cargo install --git https://github.com/grantnegri/untangle
 ```
 
-In your repository:
-
-```bash
-untangle
-```
-
-It writes one HTML page and prints where it is. It changes nothing in your repository and runs none of its code.
-
-To have your agent work through what it finds, add the skill:
+**2. Add the skill for your coding agent**
 
 ```bash
 npx skills add grantnegri/untangle
 ```
 
-> Use the untangle skill to show me what this codebase wrote twice. Start with the components, and don't edit anything yet.
+**3. See what your codebase wrote twice**
 
-## What it finds
+```bash
+untangle
+```
+
+This writes one HTML page and prints where it is. It changes nothing in your repository and runs none of its code.
+
+## What It Finds
 
 The examples below are parts of its real output on a small shop project.
 
-### Components nobody reused
+### Components Nobody Reused
 
 ```text
 $ untangle components
@@ -48,7 +67,7 @@ The same markup in several places
 
 It reads TSX and JSX and compares tags, attributes, class names and nesting. The words on the screen don't count, so two screens match even when they say different things.
 
-### Functions written more than once
+### Functions Written More Than Once
 
 ```text
 $ untangle copies
@@ -57,13 +76,20 @@ $ untangle copies
       src/rules/discount.ts:2
 ```
 
-These two add up a cart. One skips removed items and the other doesn't. The page shows both with that line marked.
+These are the two functions in the picture above. The page shows them side by side with the differing line marked.
 
 Files that hold several of the same functions are listed first, as a pair. That is often one file that was copied whole.
 
 [jscpd](https://github.com/kucherenko/jscpd) compares the functions, in 15 languages. `untangle` runs a pinned version, groups its pairs into families, and sorts them by how many lines would go.
 
-### Parts that depend on each other both ways
+### Parts That Depend on Each Other Both Ways
+
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/loop-dark.svg">
+  <img src="assets/loop-light.svg" width="480" alt="The cart uses the rules, the rules use the UI parts, and one import in price-tag.tsx leads from the UI parts back to the cart. That last link is highlighted.">
+</picture>
+</div>
 
 ```text
 $ untangle layers
@@ -73,9 +99,9 @@ $ untangle layers
       src/ui/price-tag.tsx:1 uses src/cart/store.ts
 ```
 
-The page draws this as a map: pick a part to see what it needs and what needs it. It reads imports in TypeScript, JavaScript, Rust and Python.
+The page draws your code as a map: pick a part to see what it needs and what needs it. It reads imports in TypeScript, JavaScript, Rust and Python.
 
-### Docs that name code which is gone
+### Docs That Name Code Which Is Gone
 
 ```text
 $ untangle names
@@ -85,7 +111,15 @@ Gone: the code had it when the line was written
 
 It checks the `code names` in your `README.md`, `AGENTS.md` and similar files. Git history tells a name that went away from one that was never yours, such as another tool's command.
 
-## Keep the layers
+## With Your Agent
+
+Ask for the list first:
+
+> Use the untangle skill to show me what this codebase wrote twice. Start with the components, and don't edit anything yet.
+
+The skill has your agent read every copy and ask one question: when one of these changes, must the others change for the same reason? If so, it merges them. If not, it leaves them alone and says why. It also reports a fix that one copy missed.
+
+## Keep It That Way
 
 Write down which way your code should depend, and let CI hold it there. `untangle layers --propose` prints a first draft of `untangle.txt` from how the code stands. With names and reasons added, it might read:
 
@@ -110,11 +144,11 @@ This fails when a file uses a layer above its own, or when it links to code that
 
 A folder stands for everything in it. When two lines fit a file, the longer path decides. Put a path with a space in `"quotes"`.
 
-## How far to trust it
+## How Far to Trust It
 
 Every finding is a suggestion to read, not a fault. Independent AI readers judged samples from five codebases:
 
-| List | Read | Clear | Could go either way | Wrong |
+| List | Read | Clear | Could Go Either Way | Wrong |
 | --- | --- | --- | --- | --- |
 | Repeated markup | 40 | 25 | 11 | 4 |
 | Copied functions | 40 | 20 | 14 | 6 |
@@ -129,9 +163,19 @@ What it leaves out or can't see:
 - Two functions that do the same job in different ways are not found.
 - One changed line weighs a lot in a short function, and can push it below the default. `--alike 0.7` looks lower and finds more, with more noise.
 - Vue and Svelte templates are not compared as components.
-- For unused exports and dependencies, use [knip](https://knip.dev). For fixed rules on single imports, [dependency-cruiser](https://github.com/sverweij/dependency-cruiser) does more.
 
-`untangle --help` lists every option. Add `--json` to any command but `report` for output a script can read.
+## Where to Read Next
+
+| Task | Read First |
+| --- | --- |
+| List every option, or get output a script can read | `untangle --help`, and `--json` on any command but `report` |
+| See the page it writes before you install it | [Example report](https://untangle.pennant.run/example) |
+| Read how your agent decides what to merge | [The skill](skills/untangle/SKILL.md) |
+| Check how the accuracy was measured | [Evaluation](EVALUATION.md) |
+| Find unused exports and dependencies | [knip](https://knip.dev) |
+| Set fixed rules on single imports | [dependency-cruiser](https://github.com/sverweij/dependency-cruiser) |
+| Check which rules reach your coding agent | [jit-doc-tree](https://github.com/grantnegri/jit-doc-tree) |
+| See the project both tools come from | [The Pennant Run factory](https://factory.pennant.run) |
 
 ## License
 
