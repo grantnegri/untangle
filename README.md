@@ -178,7 +178,7 @@ What it leaves out or can't see:
 
 - Tests and their helpers, generated files and minified `.js` files are not compared.
 - Functions that are empty, return a fixed value or only pass their parameters on are not listed as copies.
-- Copies that are usually fine are listed apart and marked "often fine": small functions with different names (12 lines or fewer on average), one short expression, a drawing, versions of one file, and templates that each stand alone.
+- Copies that are usually fine are listed apart and marked "often fine": small functions with different names in five or more places (12 lines or fewer on average), one short expression, a drawing, versions of one file, and templates that each stand alone.
 - Two functions that do the same job in different ways are not found by `copies`. The skill has your agent look for them in the inventory.
 - One changed line weighs a lot in a short function, and can push it below the default. `--alike 0.7` looks lower and finds more, with more noise.
 - A copy in a file that only another unused file imports is not marked. Nor is one in a file whose other functions are used.

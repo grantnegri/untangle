@@ -353,7 +353,7 @@ const TOTAL: &str = "export function total(x) {\n  return x * 2\n}\n";
 
 #[cfg(unix)]
 #[test]
-fn small_functions_with_other_names_come_last_and_empty_ones_not_at_all() {
+fn many_small_functions_with_other_names_come_last_and_empty_ones_not_at_all() {
     let work = |name: &str| format!("def {name}(a):\n    b = a + 1\n    return b * 2\n");
     let hook = "def run(self, a):\n    \"\"\"Runs.\"\"\"\n    pass\n";
     let (a, b) = (work("one"), work("two"));
@@ -361,25 +361,35 @@ fn small_functions_with_other_names_come_last_and_empty_ones_not_at_all() {
         ("a.py", &a),
         ("b.py", &b),
         ("c.py", &b),
+        ("c2.py", &b),
+        ("c3.py", &b),
         ("d.py", &work("same")),
         ("e.py", &work("same").replace("+ 1", "+ 3")),
         ("f.py", hook),
         ("g.py", hook),
+        ("h.py", &work("left")),
+        ("i.py", &work("right").replace("+ 1", "+ 3")),
     ]);
     let (_tools, jscpd) = jscpd_that_finds(
         &repo,
         &[
-            &["a.py", "b.py", "c.py"],
+            &["a.py", "b.py", "c.py", "c2.py", "c3.py"],
             &["d.py", "e.py"],
             &["f.py", "g.py"],
+            &["h.py", "i.py"],
         ],
     );
     let (_, text) = repo.run(&["copies", "--jscpd", &jscpd]);
     let same = text.find("same × 2").expect(&text);
     let other = text
-        .find("two, one × 3, same shape, often fine: small, with different names")
+        .find("two, one × 5, same shape, often fine: small, with different names")
         .expect(&text);
     assert!(same < other && !text.contains("f.py"), "{text}");
+    // Two places are no pattern.
+    assert!(
+        text.contains("left, right × 2") && !text.contains("left, right × 2, same shape, often"),
+        "{text}"
+    );
     let (_, json) = repo.run(&["copies", "--json", "--jscpd", &jscpd]);
     let at = |name: &str| json.find(&format!("\"name\":\"{name}\"")).expect(&json);
     assert!(at("same") < at("two, one"), "{json}");

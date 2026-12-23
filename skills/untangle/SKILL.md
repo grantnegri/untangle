@@ -29,7 +29,7 @@ Ask one question of every finding: **when one of these changes, must the others 
 - **No:** leave them, however alike they look. Two screens that happen to match today, frozen versions, templates that must stand alone, and packages that should not depend on each other are all good copies.
 - **Unsure:** look at `git log -L START,END:FILE` for each copy. Copies that were fixed together, or where one missed a fix, belong together.
 
-Merging the wrong things costs more than a copy. If the shared version would need a flag for each caller, or its name would need an "and", leave the copies and say so. Findings marked "often fine" are usually fine and come last. Among them, `small, with different names` can still hold a helper that was written again under another name, so skim those names when you look for repeated helpers.
+Merging the wrong things costs more than a copy. If the shared version would need a flag for each caller, or its name would need an "and", leave the copies and say so. Findings marked "often fine" are usually fine and come last. `small, with different names` marks five or more places that follow one pattern. Skim those names too when you look for repeated helpers, because one may still have been written again under another name.
 
 ## Components: `untangle components --json`
 

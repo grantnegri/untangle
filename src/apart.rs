@@ -97,10 +97,15 @@ pub fn by_content(bodies: &[Vec<String>]) -> Option<&'static str> {
 /// choice, after readers turned most of these down: small adapters, providers and constructors that follow one pattern.
 const SMALL: usize = 12;
 
+/// The fewest places that make a pattern. Of 69 smaller families read in the benchmark, 15 to 21 were real copies, too
+/// many to set aside.
+const PATTERN: usize = 5;
+
 /// Why functions with these names and lengths may only follow the same pattern.
 pub fn by_name(names: &[Option<String>], lines: usize) -> Option<&'static str> {
     let same = names.iter().all(|name| *name == names[0]);
-    (!same && lines <= SMALL * names.len()).then_some("small, with different names")
+    (!same && names.len() >= PATTERN && lines <= SMALL * names.len())
+        .then_some("small, with different names")
 }
 
 /// The names of the elements a function writes, in order.
@@ -228,17 +233,19 @@ mod tests {
     }
 
     #[test]
-    fn small_functions_need_a_name_in_common() {
+    fn many_small_functions_need_a_name_in_common() {
         let names = |list: &[&str]| -> Vec<Option<String>> {
             let name = |name: &&str| (!name.is_empty()).then(|| (*name).to_string());
             list.iter().map(name).collect()
         };
         let reason = Some("small, with different names");
-        assert_eq!(by_name(&names(&["a", "a", "b"]), 36), reason);
-        assert_eq!(by_name(&names(&["a", "a", "b"]), 37), None);
-        assert_eq!(by_name(&names(&["a", "a"]), 6), None);
+        assert_eq!(by_name(&names(&["a", "a", "b", "c", "d"]), 60), reason);
+        assert_eq!(by_name(&names(&["a", "a", "b", "c", "d"]), 61), None);
+        assert_eq!(by_name(&names(&["a"; 5]), 15), None);
+        // A few that look alike are more often copies than a pattern.
+        assert_eq!(by_name(&names(&["a", "b", "c", "d"]), 12), None);
         // Callbacks have no names to tell apart.
-        assert_eq!(by_name(&names(&["", ""]), 6), None);
+        assert_eq!(by_name(&names(&[""; 5]), 15), None);
     }
 
     #[test]
