@@ -5,11 +5,9 @@ use crate::files::{SETTINGS, Settings, quoted};
 use crate::imports::Uses;
 use crate::inventory::{Entry, Inventory};
 use crate::layers::{Check, Edge, Map};
-use crate::names::{Missing, Names};
 use crate::reuse::Reuse;
 use crate::users::Users;
 use std::cmp::Reverse;
-use std::collections::BTreeSet;
 
 /// An author's choice: about a screen of findings. `--all` lists the rest.
 const SHOWN: usize = 15;
@@ -426,57 +424,5 @@ impl Text {
                 page.line(&format!("  {}  {}{doc}", entry.line, entry.signature));
             }
         });
-    }
-
-    pub fn names_line(&mut self, found: &Names) {
-        let count = |gone: bool| {
-            let names = found.missing.iter().filter(|missing| missing.gone == gone);
-            names
-                .map(|missing| missing.name.as_str())
-                .collect::<BTreeSet<_>>()
-                .len()
-        };
-        let checked = format!(
-            "{} code names in {}",
-            found.checked,
-            plural(found.guides, "guide")
-        );
-        self.line(&if found.history {
-            format!("Names: {} of {checked} are gone from the code; {} were not in it when written", count(true), count(false))
-        } else {
-            format!("Names: {} of {checked} are not in the code. Without its full history, some may never have been", count(false))
-        });
-    }
-
-    pub fn names(&mut self, found: &Names) {
-        self.names_line(found);
-        for gone in [true, false] {
-            let missing: Vec<&Missing> = found
-                .missing
-                .iter()
-                .filter(|missing| missing.gone == gone)
-                .collect();
-            if missing.is_empty() {
-                continue;
-            }
-            self.heading(match (gone, found.history) {
-                (true, _) => "Gone: the code had it when the line was written",
-                (false, true) => {
-                    "Not in the code when written: often another tool's name, sometimes a mistake"
-                }
-                (false, false) => "Not in the code",
-            });
-            self.list(&missing, |page, missing| {
-                let near = if missing.near.is_empty() {
-                    String::new()
-                } else {
-                    format!("  the code has {}", missing.near.join(", "))
-                };
-                page.line(&format!(
-                    "  {}:{}  {}{near}",
-                    missing.file, missing.line, missing.name
-                ));
-            });
-        }
     }
 }

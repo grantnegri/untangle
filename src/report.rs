@@ -6,7 +6,6 @@ use crate::imports::Uses;
 use crate::inventory::Inventory;
 use crate::json::{list, quote};
 use crate::layers::{Check, Map};
-use crate::names::Names;
 use crate::reuse::{Place, Reuse};
 use crate::users::Users;
 use std::collections::BTreeMap;
@@ -183,26 +182,6 @@ pub fn inventory(found: &Inventory) -> String {
     )
 }
 
-pub fn names(found: &Names) -> String {
-    let missing = found.missing.iter().map(|missing| {
-        format!(
-            "{{\"name\":{},\"file\":{},\"line\":{},\"gone\":{},\"near\":{}}}",
-            quote(&missing.name),
-            quote(&missing.file),
-            missing.line,
-            missing.gone,
-            list(missing.near.iter().map(|name| quote(name)))
-        )
-    });
-    format!(
-        "{{\"guides\":{},\"checked\":{},\"history\":{},\"missing\":{}}}",
-        found.guides,
-        found.checked,
-        found.history,
-        list(missing)
-    )
-}
-
 /// The page, with the findings and the source lines they point at written into it. It loads nothing.
 pub fn page(
     repo: &Repo,
@@ -211,7 +190,6 @@ pub fn page(
     maps: &[Map],
     check: Option<&Check>,
     uses: &Uses,
-    missing: &Names,
 ) -> String {
     let mut wanted: BTreeMap<&str, Vec<(usize, usize)>> = BTreeMap::new();
     let groups = found.iter().flat_map(|(groups, _)| groups.iter());
@@ -251,13 +229,12 @@ pub fn page(
         .file_name()
         .map_or_else(|| "repository".into(), |name| name.to_string_lossy());
     let data = format!(
-        "{{\"repo\":{},\"components\":{},\"copies\":{},\"copiesError\":{},\"layers\":{},\"names\":{},\"source\":{{{}}}}}",
+        "{{\"repo\":{},\"components\":{},\"copies\":{},\"copiesError\":{},\"layers\":{},\"source\":{{{}}}}}",
         quote(&name),
         components(reuse),
         found.map_or("null".to_string(), |(found, users)| copies(found, users)),
         found.err().map_or("null".to_string(), |error| quote(error)),
         layers(maps, check, uses),
-        names(missing),
         sources.collect::<Vec<_>>().join(",")
     );
     include_str!("page.html").replacen("/*DATA*/null", &data, 1)

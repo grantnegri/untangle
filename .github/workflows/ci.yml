@@ -22,9 +22,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          # `names` reads the history.
-          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -36,4 +33,4 @@ jobs:
         with:
           node-version: 22
       - name: Run it on itself, with the jscpd it fetches
-        run: ./target/release/untangle copies && ./target/release/untangle names
+        run: ./target/release/untangle copies
