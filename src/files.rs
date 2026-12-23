@@ -314,14 +314,7 @@ impl Repo {
         listed.dedup();
         let files: Vec<String> = listed
             .iter()
-            .filter(|file| {
-                !marked.contains(*file)
-                    && !file
-                        .split('/')
-                        .any(|part| matches!(part, "node_modules" | "vendor" | "third_party"))
-                    && !file.ends_with(".min.js")
-                    && !settings.skip.iter().any(|pattern| matches(pattern, file))
-            })
+            .filter(|file| !marked.contains(*file) && !left_out(file, &settings.skip))
             .cloned()
             .collect();
         Ok(Self {
@@ -331,6 +324,18 @@ impl Repo {
             listed,
             settings,
         })
+    }
+
+    /// Leave out what Git does not hold yet, and return what that was.
+    pub fn only_tracked(&mut self) -> Result<Vec<String>, String> {
+        let tracked = git(&self.root, &["ls-files", "-z", "--cached"], None)?;
+        let tracked: BTreeSet<&str> = tracked.split('\0').collect();
+        let (files, left) = std::mem::take(&mut self.files)
+            .into_iter()
+            .partition(|file| tracked.contains(file.as_str()));
+        self.files = files;
+        self.known.retain(|file| tracked.contains(file.as_str()));
+        Ok(left)
     }
 
     /// Where a file is, or `None` when it is gone or a link out of the repository.
@@ -358,6 +363,14 @@ impl Repo {
             })
             .collect()
     }
+}
+
+/// Whether a path is left out for its name: somebody else's code, minified code, or a `skip` pattern.
+pub fn left_out(path: &str, skip: &[String]) -> bool {
+    path.split('/')
+        .any(|part| matches!(part, "node_modules" | "vendor" | "third_party"))
+        || path.ends_with(".min.js")
+        || skip.iter().any(|pattern| matches(pattern, path))
 }
 
 /// Where a file is, unless it is a link or lies behind one that leaves the repository.

@@ -157,7 +157,7 @@ fn versions(root: &Path, commit: &str) -> Result<Vec<(String, String)>, String> 
 
 /// Settings that empty every text filter. Git runs a file on disk through its filter before it compares it, and a filter is
 /// a program the repository's own settings can name.
-fn without_filters(root: &Path) -> Vec<(String, String)> {
+pub fn without_filters(root: &Path) -> Vec<(String, String)> {
     let named = ["config", "--name-only", "-z", "--get-regexp", r"^filter\."];
     // Git fails when there are none.
     let named = git(root, &named, None).unwrap_or_default();
@@ -173,7 +173,7 @@ fn without_filters(root: &Path) -> Vec<(String, String)> {
 }
 
 /// Git for a command that reads files on disk.
-fn unfiltered(root: &Path, filters: &[(String, String)]) -> Command {
+pub fn unfiltered(root: &Path, filters: &[(String, String)]) -> Command {
     let mut command = git_command(root);
     // Whoever started us may pass settings the same way, such as `safe.directory`. Ours go after them.
     let given = std::env::var("GIT_CONFIG_COUNT").ok();

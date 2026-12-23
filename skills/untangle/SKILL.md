@@ -5,7 +5,7 @@ description: "Find and fix code that was written again instead of reused, parts 
 
 # Untangle
 
-`untangle` finds candidates. You decide which are real by reading the code, then change only those. It never edits the repository.
+`untangle` finds candidates. You decide which are real by reading the code, then change only those. It never edits code. The one file it can write in the repository is `untangle-baseline.json`, and only with `untangle drift --accept`.
 
 If the command is missing, ask before installing it: `cargo install --git https://github.com/grantnegri/untangle` (Rust 1.88+). `copies` and `report` also need Node, and fetch a pinned `jscpd` the first time.
 

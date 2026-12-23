@@ -1,6 +1,7 @@
 //! JSON for each command, and the HTML page that holds all four.
 
 use crate::copies::{self, Copies};
+use crate::drift::{Counts, Drift};
 use crate::files::Repo;
 use crate::imports::Uses;
 use crate::json::{list, quote};
@@ -163,6 +164,92 @@ pub fn names(found: &Names) -> String {
         found.checked,
         found.history,
         list(missing)
+    )
+}
+
+pub fn drift(found: &Drift, accepted: Option<&Counts>, saved: bool, not_in_git: usize) -> String {
+    let or_null = |value: Option<String>| value.unwrap_or_else(|| "null".to_string());
+    let counts = |counts: &Counts| {
+        let fields: Vec<String> = counts
+            .named()
+            .iter()
+            .map(|(name, _, count)| {
+                format!("{}:{}", quote(name), or_null(count.map(|c| c.to_string())))
+            })
+            .collect();
+        format!("{{{}}}", fields.join(","))
+    };
+    let mut missing = Vec::new();
+    if found.copied.is_none() {
+        missing.push("\"copiedLines\":\"add --copies\"".to_string());
+    }
+    if found.history.is_none() {
+        missing.push("\"history\":\"the full history is not here\"".to_string());
+    }
+    let off = found.off.iter().flat_map(|(file, lines)| {
+        lines
+            .iter()
+            .map(move |line| quote(&format!("{file}:{line}")))
+    });
+    let links = found.links.iter().map(|link| {
+        format!(
+            "{{\"files\":{},\"level\":{},\"from\":{},\"to\":{},\"example\":{}}}",
+            link.files,
+            quote(&link.level),
+            quote(&link.from),
+            quote(&link.to),
+            quote(&format!(
+                "{}:{} uses {}",
+                link.example.from, link.example.line, link.example.to
+            ))
+        )
+    });
+    let copied = found.copied.as_ref().map(|families| {
+        list(families.iter().map(|family| {
+            format!(
+                "{{\"name\":{},\"removable\":{},\"places\":{}}}",
+                quote(&family.name),
+                family.removable,
+                list(
+                    family
+                        .places
+                        .iter()
+                        .map(|place| quote(&format!("{}:{}", place.file, place.line)))
+                )
+            )
+        }))
+    });
+    let longest = found
+        .longest
+        .iter()
+        .map(|(lines, file)| format!("{{\"lines\":{lines},\"file\":{}}}", quote(file)));
+    let widest = found
+        .widest
+        .iter()
+        .map(|(files, folder)| format!("{{\"files\":{files},\"folder\":{}}}", quote(folder)));
+    let history = found.history.as_ref();
+    let together = history.map(|history| {
+        list(history.together.iter().map(|(commits, pair)| {
+            format!(
+                "{{\"commits\":{commits},\"folders\":{}}}",
+                list(pair.iter().map(|folder| quote(folder)))
+            )
+        }))
+    });
+    format!(
+        "{{\"counts\":{},\"accepted\":{},\"rose\":{},\"saved\":{saved},\"notInGit\":{not_in_git},\"missing\":{{{}}},\"shown\":{{\"suppressionsInTests\":{},\"partsPerCommit\":{}}},\"lists\":{{\"suppressions\":{},\"backwardsLinks\":{},\"copiedLines\":{},\"longestFiles\":{},\"widestFolders\":{},\"changedTogether\":{}}}}}",
+        counts(&found.counts),
+        or_null(accepted.map(counts)),
+        list(found.counts.rose(accepted).into_iter().map(quote)),
+        missing.join(","),
+        found.off_in_tests,
+        or_null(history.map(|history| format!("{:.2}", history.parts_per_commit))),
+        list(off),
+        list(links),
+        or_null(copied),
+        list(longest),
+        list(widest),
+        or_null(together),
     )
 }
 

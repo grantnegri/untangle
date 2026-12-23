@@ -4,7 +4,9 @@ use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Json {
-    /// Numbers, booleans and null: nothing here needs their values.
+    /// A whole number, zero or above.
+    Count(usize),
+    /// Other numbers, booleans and null: nothing here needs their values.
     Other,
     Text(String),
     List(Vec<Json>),
@@ -48,7 +50,7 @@ impl Json {
             Self::Text(text) => Some(text),
             Self::List(list) => list.iter().find_map(Self::first_text),
             Self::Map(map) => map.values().find_map(Self::first_text),
-            Self::Other => None,
+            Self::Count(_) | Self::Other => None,
         }
     }
 }
@@ -131,7 +133,8 @@ impl Reader<'_> {
                     .find(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '-' | '+' | '.'))
                     .unwrap_or(rest.len());
                 self.at += length;
-                (length > 0).then_some(Json::Other)
+                let count = rest[..length].parse().map_or(Json::Other, Json::Count);
+                (length > 0).then_some(count)
             }
         }
     }

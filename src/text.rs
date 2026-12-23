@@ -1,6 +1,7 @@
 //! What the terminal shows. Lists stop after the largest findings and say how many more there are.
 
 use crate::copies::{self, Copies, Kind};
+use crate::drift::{Counts, Drift};
 use crate::files::{SETTINGS, Settings, quoted};
 use crate::imports::Uses;
 use crate::layers::{Check, Edge, Map};
@@ -12,9 +13,31 @@ use std::collections::BTreeSet;
 /// An author's choice: about a screen of findings. `--all` lists the rest.
 const SHOWN: usize = 15;
 
+/// `drift` has six lists, so it shows the largest five of each, as the script it replaced did. `--all` lists the rest.
+const SHOWN_OF_EACH: usize = 5;
+
+/// How many places one finding shows.
+const PLACES: usize = 4;
+
 pub struct Text {
     pub all: bool,
     pub out: String,
+}
+
+/// How many of `total` to show: the first `most`, or with `--all` every one.
+fn shown(all: bool, most: usize, total: usize) -> usize {
+    if all { total } else { most.min(total) }
+}
+
+/// The first few of one finding's places, on a line.
+fn few(all: bool, places: &[String]) -> String {
+    let shown = shown(all, PLACES, places.len());
+    let rest = if shown < places.len() {
+        format!(" and {} more", places.len() - shown)
+    } else {
+        String::new()
+    };
+    format!("{}{rest}", places[..shown].join(", "))
 }
 
 /// What is worth reading, then what is often fine as it is.
@@ -69,12 +92,13 @@ impl Text {
         self.line(text);
     }
 
-    fn list<T>(&mut self, items: &[T], mut show: impl FnMut(&mut Self, &T)) {
-        let shown = if self.all {
-            items.len()
-        } else {
-            SHOWN.min(items.len())
-        };
+    fn list<T>(&mut self, items: &[T], show: impl FnMut(&mut Self, &T)) {
+        self.first(SHOWN, items, show);
+    }
+
+    /// The first `most` findings and how many more there are, or with `--all` every one.
+    fn first<T>(&mut self, most: usize, items: &[T], mut show: impl FnMut(&mut Self, &T)) {
+        let shown = shown(self.all, most, items.len());
         for item in &items[..shown] {
             show(self, item);
         }
@@ -85,11 +109,7 @@ impl Text {
 
     /// The first few places of a finding, whatever the number of findings.
     fn places<T>(&mut self, places: &[T], show: impl Fn(&T) -> String) {
-        let shown = if self.all {
-            places.len()
-        } else {
-            4.min(places.len())
-        };
+        let shown = shown(self.all, PLACES, places.len());
         for place in &places[..shown] {
             self.line(&format!("      {}", show(place)));
         }
@@ -255,11 +275,7 @@ impl Text {
         self.line(&format!("  Most depended on: {}", most.join("; ")));
         for knot in &map.knots {
             let names: Vec<&str> = knot.iter().map(|&unit| map.short(unit)).collect();
-            let shown = if self.all {
-                names.len()
-            } else {
-                SHOWN.min(names.len())
-            };
+            let shown = shown(self.all, SHOWN, names.len());
             let rest = if shown < names.len() {
                 format!(" and {} more", names.len() - shown)
             } else {
@@ -385,6 +401,102 @@ impl Text {
                 quoted(&allowed.to),
                 allowed.files
             ));
+        }
+    }
+
+    /// One of `drift`'s lists, under its heading, or nothing when it is empty.
+    fn largest<T>(&mut self, heading: &str, items: &[T], show: impl Fn(&T) -> String) {
+        if !items.is_empty() {
+            self.heading(heading);
+        }
+        self.first(SHOWN_OF_EACH, items, |page, item| {
+            page.line(&show(item));
+        });
+    }
+
+    pub fn drift(&mut self, found: &Drift, accepted: Option<&Counts>) {
+        let was = accepted.map(Counts::named);
+        let rose = found.counts.rose(accepted);
+        for (at, (name, meaning, now)) in found.counts.named().into_iter().enumerate() {
+            let Some(now) = now else {
+                self.line(&format!(
+                    "       -  {meaning}: not counted. Add --copies (needs Node, and downloads jscpd the first time)"
+                ));
+                continue;
+            };
+            let mark = if rose.contains(&name) { ", ROSE" } else { "" };
+            let was = match was.and_then(|was| was[at].2) {
+                Some(was) => format!("was {was}{mark}"),
+                None => "no baseline".to_string(),
+            };
+            self.line(&format!("{now:>8}  {meaning} ({was})"));
+        }
+        self.line(&format!(
+            "{:>8}  checks switched off in tests (only shown)",
+            found.off_in_tests
+        ));
+        self.line(&match &found.history {
+            Some(history) => format!(
+                "{:>8.2}  parts touched per commit, on average (only shown)",
+                history.parts_per_commit
+            ),
+            None => "       -  parts touched per commit: not counted without the full history"
+                .to_string(),
+        });
+        let all = self.all;
+        self.largest(
+            "Checks switched off, by file",
+            &found.off,
+            |(file, lines)| {
+                let places: Vec<String> = lines.iter().map(ToString::to_string).collect();
+                format!("{:>6}  {file}:{}", lines.len(), few(all, &places))
+            },
+        );
+        self.largest("Links that run against the rest", &found.links, |link| {
+            format!(
+                "{:>6}  {}: {} -> {}  {}:{} uses {}",
+                link.files,
+                link.level,
+                link.from,
+                link.to,
+                link.example.from,
+                link.example.line,
+                link.example.to
+            )
+        });
+        self.largest(
+            "Copied functions, by lines that would go",
+            found.copied.as_deref().unwrap_or_default(),
+            |family| {
+                let places: Vec<String> = family
+                    .places
+                    .iter()
+                    .map(|place| format!("{}:{}", place.file, place.line))
+                    .collect();
+                format!(
+                    "{:>6}  {}  {}",
+                    family.removable,
+                    family.name,
+                    few(all, &places)
+                )
+            },
+        );
+        self.largest(
+            "Longest files, by lines",
+            &found.longest,
+            |(lines, file)| format!("{lines:>6}  {file}"),
+        );
+        self.largest(
+            "Widest folders, by files of code",
+            &found.widest,
+            |(files, folder)| format!("{files:>6}  {folder}"),
+        );
+        if let Some(history) = &found.history {
+            self.largest(
+                "Folders that change together, by commits",
+                &history.together,
+                |(commits, [a, b])| format!("{commits:>6}  {a}  +  {b}"),
+            );
         }
     }
 

@@ -144,6 +144,8 @@ This fails when a file uses a layer above its own, or when it links to code that
 
 A folder stands for everything in it. When two lines fit a file, the longer path decides. Put a path with a space in `"quotes"`.
 
+`untangle drift` watches what piles up: checks switched off in the code, files whose imports close a loop and, with `--copies`, lines that one shared function would save. Commit your work, run `untangle drift --accept` to save the counts in `untangle-baseline.json`, and commit that file too. From then on `untangle drift` fails when a count goes up. It also lists your longest files and the folders that change together, which never fail anything. `--accept` is the one thing here that writes to your repository.
+
 ## How Far to Trust It
 
 Every finding is a suggestion to read, not a fault. Independent AI readers judged samples from five codebases:

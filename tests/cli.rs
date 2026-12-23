@@ -1,7 +1,7 @@
 //! The commands, run through the binary on small Git repositories.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -28,11 +28,19 @@ impl Repo {
         repo
     }
 
+    fn write(&self, path: &str, text: &str) {
+        let path = self.0.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    fn read(&self, path: &str) -> String {
+        fs::read_to_string(self.0.join(path)).unwrap()
+    }
+
     fn commit(&self, files: &[(&str, &str)]) {
         for (path, text) in files {
-            let path = self.0.join(path);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, text).unwrap();
+            self.write(path, text);
         }
         self.git(&["add", "-A"]);
         self.git(&[
@@ -294,10 +302,39 @@ fn history_tells_a_name_that_went_from_one_that_was_never_here() {
     );
 }
 
+/// One side of a pair in jscpd's report: five lines of a file.
+fn side(file: &str, line: usize) -> String {
+    format!(
+        "{{:file \"{file}\", :start-line {line}, :end-line {}}}",
+        line + 4
+    )
+}
+
+/// What jscpd writes when these are alike.
+fn candidates(pairs: &[(&str, &str)]) -> String {
+    let pairs: Vec<String> = pairs
+        .iter()
+        .map(|(left, right)| format!("{{:score 1.0 :left {left} :right {right}}}"))
+        .collect();
+    format!("{{:candidates [{}]}}", pairs.join(" "))
+}
+
+/// A jscpd that hands over `report.edn` from beside it, whatever it is asked to read.
+#[cfg(unix)]
+fn stand_in_jscpd(folder: &Path, report: &str) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    fs::create_dir_all(folder).unwrap();
+    let script = "#!/bin/sh\nwhile [ \"$1\" != --output ]; do shift; done\ncp \"$(dirname \"$0\")/report.edn\" \"$2/jscpd-report.edn\"\n";
+    fs::write(folder.join("report.edn"), report).unwrap();
+    let jscpd = folder.join("jscpd");
+    fs::write(&jscpd, script).unwrap();
+    fs::set_permissions(&jscpd, fs::Permissions::from_mode(0o755)).unwrap();
+    jscpd.to_str().unwrap().to_string()
+}
+
 #[cfg(unix)]
 #[test]
 fn copies_and_the_page_use_the_report_jscpd_writes() {
-    use std::os::unix::fs::PermissionsExt;
     let body = "  const a = 1\n  const b = 2\n  return a + b + x\n}\n";
     let repo = Repo::new(&[
         ("src/a.ts", &format!("export function total(x) {{\n{body}")),
@@ -311,31 +348,13 @@ fn copies_and_the_page_use_the_report_jscpd_writes() {
         ),
     ]);
     let tools = Repo(repo.0.with_extension("tools"));
-    fs::create_dir_all(&tools.0).unwrap();
-    let side = |file: &str, line: usize| {
-        format!(
-            "{{:file \"{file}\", :start-line {line}, :end-line {}}}",
-            line + 4
-        )
-    };
-    let pair = |left: &str, right: &str| format!("{{:score 1.0 :left {left} :right {right}}}");
     let (a, b, c) = (
         side("src/a.ts", 1),
         side("src/b.ts", 2),
         side("src/generated/c.ts", 1),
     );
-    let report = format!(
-        "{{:candidates [{} {} {}]}}",
-        pair(&a, &b),
-        pair(&a, &c),
-        pair(&b, &c)
-    );
-    let script = "#!/bin/sh\nwhile [ \"$1\" != --output ]; do shift; done\ncp \"$(dirname \"$0\")/report.edn\" \"$2/jscpd-report.edn\"\n";
-    fs::write(tools.0.join("report.edn"), report).unwrap();
-    let jscpd = tools.0.join("jscpd");
-    fs::write(&jscpd, script).unwrap();
-    fs::set_permissions(&jscpd, fs::Permissions::from_mode(0o755)).unwrap();
-    let jscpd = jscpd.to_str().unwrap();
+    let report = candidates(&[(&a, &b), (&a, &c), (&b, &c)]);
+    let jscpd = &stand_in_jscpd(&tools.0, &report);
 
     let (status, text) = repo.run(&["copies", "--jscpd", jscpd]);
     assert_eq!(status, 0, "{text}");
@@ -740,6 +759,11 @@ fn a_repository_cannot_have_git_start_its_programs() {
     let (_, text) = repo.run(&["names"]);
     assert!(text.contains("1 of 1 code names"), "{text}");
     repo.run(&["layers"]);
+    repo.run(&["drift"]);
+    // A change that keeps the size makes Git read the file to tell, and it would pass it through the filter first.
+    fs::write(repo.0.join("a.py"), "def parse_config(): fail\n").unwrap();
+    let (_, text) = repo.run(&["drift", "--accept"]);
+    assert!(text.contains("commit your changes first"), "{text}");
     assert!(!ran.exists());
 }
 
@@ -773,6 +797,7 @@ fn a_reader_that_stops_early_is_not_an_error() {
         &["--version"],
         &["layers"],
         &["layers", "--json"],
+        &["drift"],
     ] {
         let (reader, writer) = std::io::pipe().unwrap();
         drop(reader);
@@ -784,4 +809,242 @@ fn a_reader_that_stops_early_is_not_an_error() {
             .unwrap();
         assert_eq!(status.code(), Some(0), "{arguments:?}");
     }
+}
+
+const BASELINE: &str = "untangle-baseline.json";
+
+#[test]
+fn drift_passes_what_was_accepted_and_names_what_rose() {
+    let repo = Repo::new(&[
+        ("src/a.py", "import os  # noqa\n"),
+        ("src/tests/test_a.py", "x = 1  # type: ignore\n"),
+        ("vendor/lib.ts", "// @ts-nocheck\n"),
+        ("README.md", "# noqa is explained here\n"),
+    ]);
+    // Nothing to hold it to yet.
+    let (status, text) = repo.run(&["drift"]);
+    assert_eq!(status, 0, "{text}");
+    assert!(
+        text.contains("1  checks switched off in the code (no baseline)")
+            && text.contains("src/a.py:1"),
+        "{text}"
+    );
+
+    let (status, text) = repo.run(&["drift", "--accept"]);
+    assert_eq!(status, 0, "{text}");
+    assert!(text.contains("Saved untangle-baseline.json"), "{text}");
+    let saved = repo.read(BASELINE);
+    assert_eq!(
+        saved,
+        "{\n \"counts\": {\n  \"suppressions\": 1,\n  \"backwardsLinks\": 0\n }\n}\n"
+    );
+    repo.commit(&[]);
+    assert_eq!(repo.run(&["drift"]).0, 0);
+
+    // Tests may switch checks off.
+    repo.commit(&[(
+        "src/tests/test_a.py",
+        "x = 1  # type: ignore\ny = 2  # noqa\n",
+    )]);
+    let (status, text) = repo.run(&["drift"]);
+    assert_eq!(status, 0, "{text}");
+    assert!(text.contains("2  checks switched off in tests"), "{text}");
+
+    // A new file counts before it is committed.
+    repo.write("src/b.py", "y = 1  # noqa\n");
+    let (status, text) = repo.run(&["drift"]);
+    assert_eq!(status, 1, "{text}");
+    assert!(
+        text.contains("2  checks switched off in the code (was 1, ROSE)"),
+        "{text}"
+    );
+
+    // A rise is not accepted.
+    repo.commit(&[]);
+    let (status, text) = repo.run(&["drift", "--accept"]);
+    assert_eq!(status, 1, "{text}");
+    assert!(text.contains("Not accepted, since a count rose"), "{text}");
+    assert_eq!(repo.read(BASELINE), saved);
+
+    // A fall is.
+    repo.commit(&[("src/a.py", "import os\n"), ("src/b.py", "y = 1\n")]);
+    assert_eq!(repo.run(&["drift", "--accept"]).0, 0);
+    assert!(repo.read(BASELINE).contains("\"suppressions\": 0"));
+}
+
+#[test]
+fn drift_counts_the_files_behind_backwards_links() {
+    let repo = Repo::new(LOOPED);
+    assert_eq!(repo.run(&["drift", "--accept"]).0, 0);
+    assert!(repo.read(BASELINE).contains("\"backwardsLinks\": 1"));
+    // A second loop, apart from the first.
+    repo.commit(&[
+        ("src/x/a.ts", "import '../y/a'\n"),
+        ("src/y/a.ts", "import '../x/a'\n"),
+    ]);
+    let (status, text) = repo.run(&["drift"]);
+    assert_eq!(status, 1, "{text}");
+    assert!(
+        text.contains("2  files whose imports run against the rest (loops) (was 1, ROSE)"),
+        "{text}"
+    );
+    let (status, text) = repo.run(&["drift", "--json"]);
+    assert_eq!(status, 1, "{text}");
+    assert!(
+        text.contains("\"rose\":[\"backwardsLinks\"]") && text.contains("\"copiedLines\":null"),
+        "{text}"
+    );
+}
+
+#[test]
+fn drift_saves_only_what_matches_a_commit() {
+    let repo = Repo::new(&[
+        ("a.py", "import os  # noqa\n"),
+        ("made/b.py", "x = 1  # noqa\n"),
+    ]);
+    repo.write("a.py", "import os\n");
+    let (status, text) = repo.run(&["drift", "--accept"]);
+    assert_eq!(status, 2, "{text}");
+    assert!(text.contains("commit your changes first"), "{text}");
+    assert!(!repo.0.join(BASELINE).exists());
+    repo.git(&["checkout", "-q", "a.py"]);
+
+    // A `skip` line that is not committed changes what is counted.
+    repo.write("untangle.txt", "skip made\n");
+    let (status, text) = repo.run(&["drift", "--accept"]);
+    assert_eq!(status, 2, "{text}");
+    assert!(text.contains("commit untangle.txt first"), "{text}");
+    repo.commit(&[]);
+
+    // A file that Git does not hold is left out of what is saved, and counted by the next run.
+    repo.write("new.py", "y = 1  # noqa\n");
+    let (status, text) = repo.run(&["drift", "--accept"]);
+    assert_eq!(status, 0, "{text}");
+    assert!(
+        text.contains("Left out 1 file of code not in Git"),
+        "{text}"
+    );
+    assert!(repo.read(BASELINE).contains("\"suppressions\": 1"));
+    assert_eq!(repo.run(&["drift"]).0, 1);
+
+    // The baseline does not say which files it counted, so only `untangle.txt` may choose them.
+    let (status, text) = repo.run(&["drift", "--skip", "new.py"]);
+    assert_eq!(status, 2, "{text}");
+    assert!(text.contains("lines in untangle.txt"), "{text}");
+}
+
+#[test]
+fn drift_shows_what_changes_together_when_the_history_is_there() {
+    let repo = Repo::new(&[
+        ("app/a.py", "x = 1\n"),
+        ("lib/b.py", "y = 1\n"),
+        ("tools/tests/c.py", "z = 1\n"),
+    ]);
+    repo.commit(&[("app/a.py", "x = 2\n")]);
+    let (_, text) = repo.run(&["drift"]);
+    // Two parts in one commit and one in the other: tests are not a part.
+    assert!(
+        text.contains("1.50  parts touched per commit") && text.contains("1  app  +  lib"),
+        "{text}"
+    );
+
+    let copy = Repo(repo.0.with_extension("shallow"));
+    let from = format!("file://{}", repo.0.display());
+    repo.git(&[
+        "clone",
+        "-q",
+        "--depth",
+        "1",
+        &from,
+        copy.0.to_str().unwrap(),
+    ]);
+    let (status, text) = copy.run(&["drift"]);
+    assert_eq!(status, 0, "{text}");
+    assert!(
+        text.contains("not counted without the full history") && !text.contains("app  +  lib"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_damaged_baseline_is_an_error_not_a_first_run() {
+    let repo = Repo::new(&[("a.py", "x = 1\n")]);
+    for damaged in [
+        "<<<<<<< ours\n",
+        "{}",
+        "{\"counts\": {}}",
+        "{\"counts\": {\"suppressions\": -1, \"backwardsLinks\": 0}}",
+    ] {
+        repo.write(BASELINE, damaged);
+        let (status, text) = repo.run(&["drift"]);
+        assert_eq!(status, 2, "{damaged}: {text}");
+        assert!(text.contains("Restore it from Git"), "{text}");
+    }
+    // A count made by a later version cannot be left unchecked.
+    let newer = "{\"counts\": {\"suppressions\": 0, \"backwardsLinks\": 0, \"newer\": 1}}";
+    repo.write(BASELINE, newer);
+    let (status, text) = repo.run(&["drift", "--accept"]);
+    assert_eq!(status, 2, "{text}");
+    assert!(text.contains("cannot make: newer"), "{text}");
+    assert_eq!(repo.read(BASELINE), newer);
+}
+
+#[cfg(unix)]
+#[test]
+fn drift_does_not_write_through_a_link() {
+    let repo = Repo::new(&[("a.py", "x = 1\n")]);
+    let outside = repo.0.with_extension("elsewhere");
+    std::os::unix::fs::symlink(&outside, repo.0.join(BASELINE)).unwrap();
+    let (status, text) = repo.run(&["drift", "--accept"]);
+    assert_eq!(status, 2, "{text}");
+    assert!(!outside.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn drift_keeps_counting_copies_once_they_are_accepted() {
+    let total = "export function total(x) {\n  const a = 1\n  const b = 2\n  return a + b + x\n}\n";
+    let repo = Repo::new(&[("src/a.ts", total), ("src/b.ts", total)]);
+    let tools = Repo(repo.0.with_extension("tools"));
+    let (a, b, c) = (
+        side("src/a.ts", 1),
+        side("src/b.ts", 1),
+        side("src/c.ts", 1),
+    );
+    let jscpd = &stand_in_jscpd(&tools.0, &candidates(&[(&a, &b)]));
+    let (_, text) = repo.run(&["drift", "--jscpd", jscpd]);
+    assert!(text.contains("not counted. Add --copies"), "{text}");
+    let (status, text) = repo.run(&["drift", "--accept", "--copies", "--jscpd", jscpd]);
+    assert_eq!(status, 0, "{text}");
+    assert!(repo.read(BASELINE).contains("\"copiedLines\": 5"));
+    repo.commit(&[]);
+
+    // Without --copies from here on.
+    let (status, text) = repo.run(&["drift", "--jscpd", jscpd]);
+    assert_eq!(status, 0, "{text}");
+    assert!(
+        text.contains("5  lines that would go if each function had one copy (was 5)"),
+        "{text}"
+    );
+    // A count in the baseline that cannot be made is not passed over.
+    let (status, text) = repo.run(&["drift", "--accept", "--jscpd", "/nonexistent/jscpd"]);
+    assert_eq!(status, 2, "{text}");
+    assert!(
+        text.contains("copied functions could not be counted"),
+        "{text}"
+    );
+
+    repo.commit(&[("src/c.ts", total)]);
+    let three = candidates(&[(&a, &b), (&a, &c), (&b, &c)]);
+    fs::write(tools.0.join("report.edn"), three).unwrap();
+    let (status, text) = repo.run(&["drift", "--jscpd", jscpd]);
+    assert_eq!(status, 1, "{text}");
+    assert!(
+        text.contains("10  lines that would go if each function had one copy (was 5, ROSE)"),
+        "{text}"
+    );
+    // Starting over has to ask for the copies again.
+    let (status, text) = repo.run(&["drift", "--accept", "--jscpd", jscpd]);
+    assert_eq!(status, 1, "{text}");
+    assert!(text.contains("drift --accept --copies"), "{text}");
 }
